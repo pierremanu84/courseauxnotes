@@ -12,7 +12,7 @@ App web (une seule page, `index.html`) pour un professeur de musique. Elle sert 
 ## Structure du code (index.html)
 - Réglages du prof dans `reglages.js` (global `REGLAGES` : `motSecret`, `pourcentageRequis`, `rapide`, `moyen`, `langue`), commenté en français, à garder simple. `index.html` le fusionne dans `CONFIG` par-dessus des valeurs par défaut (la page marche même si le fichier est absent ou cassé).
 - `HOMO` : homophones que le moteur vocal peut renvoyer (« mie », « scie », « raie », « là »…). Les mots sont normalisés (minuscules, sans accents) par `norm()`. C'est ici qu'on ajoute les mots mal reconnus remontés par les tests.
-- Reconnaissance : `startRec()` doit être appelée directement dans le gestionnaire de clic (exigence navigateur). `handled` compte les mots déjà traités pour ne pas réutiliser un mot entre deux notes ; redémarrage auto sur `onend`.
+- Reconnaissance : `startRec()` doit être appelée directement dans le gestionnaire de clic (exigence navigateur). `maxAlternatives = 5`. Bonne réponse acceptée dès le texte provisoire (dans n'importe quelle alternative) ; mauvaise réponse comptée seulement sur un résultat final (dernier nom de note de l'alternative principale). `used[i]` = mots déjà utilisés du résultat i, pour ne pas réutiliser un mot entre deux notes ; remis à zéro au redémarrage auto sur `onend`.
 - `drawStaff(el, key, color, clef)` : dessine la portée et centre la note (translation du groupe `.vf-stavenote`).
 - Réglages élève mémorisés dans localStorage (préfixe `ldn-`).
 
