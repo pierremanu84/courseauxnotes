@@ -7,7 +7,7 @@
    ===================================================================== */
 var REGLAGES = {
   motSecret: "PAPILLON",     // le mot que l'élève doit te rapporter
-  pourcentageRequis: 75,     // % des points maximum pour débloquer le mot
+  pourcentageRequis: 100,    // % des points maximum pour débloquer le mot (100 = sans faute)
   rapide: 2,                 // réponse en moins de 2 s  -> 3 points
   moyen: 4,                  // réponse en moins de 4 s  -> 2 points (sinon 1 point ; 0 si erreur avant)
   tempsMax: 2                // au bout de 2 s sans bonne réponse : 0 point, note suivante (0 = pas de limite)

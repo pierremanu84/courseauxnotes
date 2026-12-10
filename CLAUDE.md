@@ -6,7 +6,7 @@ App web (une seule page, `index.html`) pour un professeur de musique. Elle sert 
 - Affiche une note à la fois sur une portée (clé de sol, fa, ut 3 ou ut 4), rendue avec VexFlow 4.2.3 (copie locale `lib/vexflow-bravura.js`, global `Vex`).
 - L'élève dit le nom de la note (do ré mi fa sol la si) ; reconnaissance **dans le téléphone, sans internet**, avec Vosk (`lib/vosk.js` = vosk-browser 0.0.8, WASM dans un Web Worker, global `Vosk`) et le modèle `model/vosk-model-small-fr-0.22.tar.gz` (42 Mo, archive avec un dossier racine). Grammaire limitée aux 7 notes + `[unk]`. La Web Speech API de Google a été abandonnée (trop d'erreurs sur les syllabes isolées : « me » pour « mi »…). Mode boutons en secours.
 - Chrono par note (de l'affichage à la bonne réponse). Points : 3 si ≤ `rapide`, 2 si ≤ `moyen`, sinon 1 ; 0 si une mauvaise réponse a précédé. Temps maximum `tempsMax` (2 s par défaut, 0 = sans limite) : `timeUp()` donne 0 point, montre la réponse 0,9 s et passe à la note suivante (`G.to`).
-- Mot secret affiché si score ≥ 75 % du max (simple, pas sécurisé : c'est voulu, « l'élève joue le jeu »).
+- Mot secret affiché si score ≥ `pourcentageRequis` % du max (100 % actuellement) (simple, pas sécurisé : c'est voulu, « l'élève joue le jeu »).
 - Écran de fin : score, temps moyen, erreurs, temps moyen par nom de note.
 
 ## Structure du code (index.html)
