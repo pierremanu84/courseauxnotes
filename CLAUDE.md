@@ -8,6 +8,7 @@ App web (une seule page, `index.html`) pour un professeur de musique. Elle sert 
 - Chrono par note (de l'affichage à la bonne réponse). Points : 3 si ≤ `rapide`, 2 si ≤ `moyen`, sinon 1 ; 0 si une mauvaise réponse a précédé. Temps maximum `tempsMax` (2 s par défaut, 0 = sans limite) : `timeUp()` donne 0 point, montre la réponse 0,9 s et passe à la note suivante (`G.to`).
 - Mot secret affiché si score ≥ `pourcentageRequis` % du max (100 % actuellement) (simple, pas sécurisé : c'est voulu, « l'élève joue le jeu »).
 - Écran de fin : score, temps moyen, erreurs, temps moyen par nom de note.
+- Mot débloqué : affiché avec les règles de la partie (`rulesHtml()` : clé, étendue, nombre de notes, score, temps max, mode, date et heure), car le prof demande une copie d'écran.
 
 ## Structure du code (index.html)
 - Réglages du prof dans `reglages.js` (global `REGLAGES` : `motSecret` = objet `{sol, fa, ut3, ut4}` (un mot par clé, via `secretFor()` / `CLEF_KEY` ; une simple chaîne reste acceptée), `pourcentageRequis`, `rapide`, `moyen`, `tempsMax`), commenté en français, à garder simple. `index.html` le fusionne dans `CONFIG` par-dessus des valeurs par défaut (la page marche même si le fichier est absent ou cassé).

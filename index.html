@@ -118,6 +118,8 @@ button:focus-visible,.chip:focus-within{outline:3px solid var(--gold);outline-of
 .cap{font-size:14px;color:#5d5c78}
 .secret{margin-top:16px;border-radius:18px;padding:20px 16px;text-align:center;background:var(--gold);color:#1d1600}
 .secret .w{font-size:clamp(34px,11vw,52px);font-weight:700;letter-spacing:.06em;line-height:1.1;margin:6px 0;word-break:break-word}
+.secret .rules{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:12px auto 4px;max-width:340px;text-align:left;font-size:15px;line-height:1.35;background:rgba(255,255,255,.45);border-radius:12px;padding:10px 12px}
+.secret .rules b{font-weight:600}
 .secret.locked{background:var(--frame2);color:#fff}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
 .stat{background:var(--frame2);border-radius:14px;padding:12px 8px;text-align:center}
@@ -249,7 +251,7 @@ function renderHome(){
   chips("optMode","mode",MODES,S.mode,v=>{S.mode=v;store.set("mode",v);renderHome()});
   $("goalTxt").innerHTML = `Mot secret à gagner : obtiens <b>${needPts()} points</b> sur ${maxPts()}.`;
   const p = pool(); drawStaff($("heroStaff"), p[Math.floor(p.length/2)], null);
-  if(S.mode==="voice" && VOICE_OK) loadModel();
+  if(S.mode==="voice" && VOICE_OK) loadModel().catch(()=>{});
   renderMicInfo();
 }
 function renderMicInfo(){
@@ -329,6 +331,20 @@ function timeUp(){
   card.classList.remove("flash-ko"); void card.offsetWidth; card.classList.add("flash-ko");
   G.cd = setTimeout(next, 900);
 }
+/* règles de la partie, affichées avec le mot débloqué (pour la copie d'écran) */
+function rulesHtml(sc, max){
+  const d = new Date(), z = n => String(n).padStart(2,"0");
+  const rows = [
+    ["Clé", CLEFS.find(c=>c.id===S.clef).label],
+    ["Étendue", S.range==="ledger" ? "avec lignes supplémentaires" : "sur la portée"],
+    ["Notes jouées", S.count],
+    ["Score", `${sc} / ${max} points`],
+    ["Temps max", CONFIG.tempsMax>0 ? `${String(CONFIG.tempsMax).replace(".",",")} s par note` : "sans limite"],
+    ["Réponse", G && G.useVoice ? "à voix haute" : "avec les boutons"],
+    ["Date", `${z(d.getDate())}/${z(d.getMonth()+1)}/${d.getFullYear()} à ${z(d.getHours())}h${z(d.getMinutes())}`]
+  ];
+  return rows.map(([k,v])=>`<b>${k}</b><span>${v}</span>`).join("");
+}
 function stopGame(){
   if(G){clearTimeout(G.cd); clearTimeout(G.to); G.lock = true}
   cancelAnimationFrame(raf); stopRec();
@@ -343,7 +359,7 @@ function finish(){
   const box = $("secretBox");
   box.className = "secret" + (won ? "" : " locked");
   box.innerHTML = won
-    ? `<div>Le mot secret de la <b>${CLEF_NAME[S.clef]}</b> est :</div><div class="w"></div><div class="cap" style="color:#5a4300">Montre-le à ton professeur.</div>`
+    ? `<div>Le mot secret de la <b>${CLEF_NAME[S.clef]}</b> est :</div><div class="w"></div><div class="rules">${rulesHtml(sc, max)}</div><div class="cap" style="color:#5a4300">Fais une copie d'écran et envoie-la à ton professeur.</div>`
     : `<div style="font-size:30px">🔒</div><div>Encore <b>${need-sc} point${need-sc>1?"s":""}</b> pour découvrir le mot secret de la ${CLEF_NAME[S.clef]}.</div>`;
   if(won) box.querySelector(".w").textContent = secretFor(S.clef);
   const ts = res.map(r=>r.t);
