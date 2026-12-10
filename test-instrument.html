@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test instrument — Course aux notes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* Page de test : vérifier que le téléphone reconnaît les lames du xylophone, avant d'en faire un mode du jeu.
+   Même univers que le jeu : cadre indigo, carte blanche, vert = juste, Atkinson Hyperlegible. */
+:root{--frame:#2b2a8c;--frame2:#3d3cb0;--card:#fff;--ink:#16161d;--muted:#5d5c78;--ok:#1c9a50;--ko:#d8352a;--gold:#ffc83d;--line:#d9d8ea}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--frame);color:#fff;font:17px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;min-height:100dvh;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:560px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+h1{font-size:28px;line-height:1.1;margin:8px 0 4px}
+.sub{color:#d6d5ff;margin:0 0 16px}
+button{font:inherit;cursor:pointer;border:0;border-radius:14px;min-height:48px;padding:10px 18px}
+.go{width:100%;background:var(--gold);color:#1d1600;font-weight:700;font-size:20px;min-height:58px;box-shadow:0 5px 0 #c8920a}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 #c8920a}
+.card{background:var(--card);color:var(--ink);border-radius:22px;padding:18px 16px;box-shadow:0 14px 0 -6px var(--frame2),0 20px 40px rgba(0,0,0,.25);margin-top:16px}
+.big{text-align:center;min-height:150px;display:flex;flex-direction:column;justify-content:center}
+.name{font-size:clamp(64px,24vw,110px);font-weight:700;line-height:1}
+.name.sharp{color:var(--ko)}
+.det{color:var(--muted);font-size:16px;margin-top:6px;min-height:24px}
+.cents{height:10px;background:#eeedf7;border-radius:5px;position:relative;margin:12px auto 0;max-width:280px}
+.cents i{position:absolute;top:-3px;width:4px;height:16px;border-radius:2px;background:var(--frame);left:50%;transition:left .1s}
+.cents::after{content:"";position:absolute;left:50%;top:-5px;bottom:-5px;width:2px;background:var(--ok);transform:translateX(-1px)}
+.flash{animation:fl .35s}
+@keyframes fl{from{background:#e2f6e9}to{background:#fff}}
+.meter{height:12px;background:#eeedf7;border-radius:6px;overflow:hidden;position:relative}
+.meter i{display:block;height:100%;width:0;background:var(--ok)}
+.meter b{position:absolute;top:0;bottom:0;width:2px;background:var(--ko)}
+.lab{font-weight:700;font-size:15px;display:flex;justify-content:space-between;margin:0 0 6px}
+input[type=range]{width:100%;accent-color:#2b2a8c}
+.hist{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;min-height:36px}
+.hist span{background:#f3f2fb;border-radius:10px;padding:4px 10px;font-weight:700}
+.hist span.sharp{color:var(--ko)}
+.small{font-size:14px;color:var(--muted);margin:10px 0 0}
+.note{font-size:14px;color:#c7c6f0;margin-top:14px}
+.hidden{display:none!important}
+.err{background:#fde8e6;color:#8a1c14;border-radius:12px;padding:10px 12px;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Test : reconnaître le xylophone</h1>
+  <p class="sub">Pose le téléphone près de l'instrument, appuie sur « Écouter », puis frappe une lame à la fois. La note entendue s'affiche en grand.</p>
+
+  <button class="go" id="startBtn">🎵 Écouter</button>
+  <div class="err hidden" id="err"></div>
+
+  <div class="card big" id="bigCard">
+    <div class="name" id="name">–</div>
+    <div class="det" id="det">En attente…</div>
+    <div class="cents" title="justesse"><i id="centsBar"></i></div>
+  </div>
+
+  <div class="card">
+    <div class="lab"><span>Dernières notes entendues</span><button id="clearBtn" style="min-height:0;padding:0 6px;background:none;color:var(--muted);font-size:14px">effacer</button></div>
+    <div class="hist" id="hist"></div>
+    <p class="small">Joue do ré mi fa sol la si do lentement, et vérifie que la liste est juste. En rouge : une lame noire (dièse).</p>
+  </div>
+
+  <div class="card">
+    <div class="lab"><span>Niveau du son</span><span id="lvlTxt"></span></div>
+    <div class="meter"><i id="lvl"></i><b id="thrMark"></b></div>
+    <div class="lab" style="margin-top:14px"><span>Sensibilité</span><span id="sensTxt"></span></div>
+    <input type="range" id="sens" min="1" max="10" step="1" value="6">
+    <p class="small">Si des notes apparaissent sans qu'on joue (bruit, voix), baisse la sensibilité. Si des frappes ne sont pas détectées, monte-la. La barre rouge sur le niveau montre le seuil.</p>
+  </div>
+
+  <p class="note">Les notes sont reconnues dans le téléphone (sans internet). L'octave n'a pas d'importance pour le jeu : seul le nom compte. <a href="./" style="color:#fff">Retour au jeu</a></p>
+</div>
+
+<script>
+{
+const NAMES = ["do","do#","ré","ré#","mi","fa","fa#","sol","sol#","la","la#","si"];
+const $ = id => document.getElementById(id);
+let actx, an, buf, spec, raf = 0, running = false;
+let avg = 0, lastOnset = 0, collect = null, sens = +localStorage.getItem("ldn-sens") || 6;
+const thr = () => 0.004 * Math.pow(1.9, 10 - sens); // seuil de niveau (RMS) selon la sensibilité
+
+/* YIN : renvoie {f, conf} (fréquence fondamentale, confiance 0–1) ou null */
+function yin(x, sr){
+  const W = 1024, tMin = Math.floor(sr/4500), tMax = Math.min(W-1, Math.ceil(sr/120));
+  const d = new Float32Array(tMax+1);
+  for(let t=1;t<=tMax;t++){ let s=0; for(let i=0;i<W;i++){ const v=x[i]-x[i+t]; s+=v*v } d[t]=s }
+  let run=0; d[0]=1;
+  for(let t=1;t<=tMax;t++){ run+=d[t]; d[t] = run ? d[t]*t/run : 1 }
+  let tau=-1;
+  for(let t=tMin;t<=tMax;t++){ if(d[t]<0.15){ while(t+1<=tMax && d[t+1]<d[t]) t++; tau=t; break } }
+  if(tau<0){ let best=tMin; for(let t=tMin;t<=tMax;t++) if(d[t]<d[best]) best=t; if(d[best]>0.35) return null; tau=best }
+  const a=d[tau-1]??d[tau], b=d[tau], c=d[tau+1]??d[tau], den=a-2*b+c;
+  const tt = den ? tau + (a-c)/(2*den) : tau;
+  return {f: sr/tt, conf: 1-b};
+}
+/* affine la fréquence avec le spectre : plus haut pic à ± 1,5 demi-ton de l'estimation YIN
+   (les lames métalliques ont des harmoniques « fausses » qui décalent YIN) */
+function refine(f){
+  an.getFloatFrequencyData(spec);
+  const bw = actx.sampleRate/an.fftSize, lo = Math.max(1, Math.floor(f*0.917/bw)), hi = Math.min(spec.length-2, Math.ceil(f*1.091/bw));
+  let k = lo; for(let i=lo;i<=hi;i++) if(spec[i]>spec[k]) k=i;
+  if(k<=lo || k>=hi) return f; // pas de vrai pic dans la fenêtre
+  const a=spec[k-1], b=spec[k], c=spec[k+1], den=a-2*b+c;
+  return (k + (den ? (a-c)/(2*den) : 0)) * bw;
+}
+function noteOf(f){
+  const m = 69 + 12*Math.log2(f/440), r = Math.round(m);
+  return {midi:r, pc:((r%12)+12)%12, cents:Math.round((m-r)*100), oct:Math.floor(r/12)-2}; // octave à la française : la3 = 440 Hz
+}
+
+function loop(){
+  if(!running) return;
+  an.getFloatTimeDomainData(buf);
+  let s=0; const N = 1024; for(let i=buf.length-N;i<buf.length;i++) s+=buf[i]*buf[i];
+  const rms = Math.sqrt(s/N), now = performance.now(), T = thr();
+  $("lvl").style.width = Math.min(100, rms/0.2*100)+"%";
+  // attaque = montée brusque du niveau au-dessus du seuil
+  if(!collect && rms > T && rms > avg*2.2 && now-lastOnset > 140){ lastOnset = now; collect = {t:now, votes:[]} }
+  avg = avg*0.85 + rms*0.15;
+  if(collect){
+    const p = yin(buf.subarray(buf.length-2048), actx.sampleRate);
+    if(p && p.conf > 0.8 && p.f > 120){ p.f = refine(p.f); collect.votes.push(p) }
+    if(now - collect.t > 90 || collect.votes.length >= 4){ decide(collect.votes); collect = null }
+  }
+  raf = requestAnimationFrame(loop);
+}
+function decide(votes){
+  if(!votes.length) return;
+  // vote : le nom de note le plus fréquent (l'octave ne compte pas)
+  const n = votes.map(v=>({...noteOf(v.f), f:v.f}));
+  const count = {}; for(const x of n) count[x.pc]=(count[x.pc]||0)+1;
+  const pc = +Object.keys(count).sort((a,b)=>count[b]-count[a])[0];
+  const pick = n.filter(x=>x.pc===pc)[0];
+  const name = NAMES[pc], sharp = name.includes("#");
+  $("name").textContent = name; $("name").className = "name"+(sharp?" sharp":"");
+  $("det").textContent = `${name}${pick.oct} · ${Math.round(pick.f)} Hz · ${pick.cents>0?"+":""}${pick.cents} cents`;
+  $("centsBar").style.left = `calc(${50+pick.cents}% - 2px)`;
+  const card = $("bigCard"); card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+  const h = $("hist"), el = document.createElement("span"); el.textContent = name; if(sharp) el.className="sharp";
+  h.prepend(el); while(h.children.length > 16) h.lastChild.remove();
+}
+
+function showSens(){ $("sensTxt").textContent = sens+" / 10"; $("thrMark").style.left = Math.min(100, thr()/0.2*100)+"%" }
+$("sens").value = sens; showSens();
+$("sens").oninput = e => { sens = +e.target.value; localStorage.setItem("ldn-sens", sens); showSens() };
+$("clearBtn").onclick = () => { $("hist").innerHTML = "" };
+
+$("startBtn").onclick = async () => {
+  if(running){ running=false; cancelAnimationFrame(raf); actx.close(); $("startBtn").textContent="🎵 Écouter"; $("det").textContent="Arrêté."; return }
+  $("err").classList.add("hidden");
+  try{
+    actx = new (window.AudioContext||window.webkitAudioContext)(); actx.resume();
+    // pas de traitement du son : il abîme les sons percussifs
+    const st = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    an = actx.createAnalyser(); an.fftSize = 8192; an.smoothingTimeConstant = 0;
+    buf = new Float32Array(an.fftSize); spec = new Float32Array(an.frequencyBinCount);
+    actx.createMediaStreamSource(st).connect(an);
+    running = true; $("startBtn").textContent = "⏹ Arrêter"; $("det").textContent = "J'écoute… frappe une lame.";
+    loop();
+  }catch(e){
+    $("err").textContent = e && e.name==="NotAllowedError" ? "Le micro n'est pas autorisé : accepte l'accès au micro puis réessaie." : "Le micro ne peut pas démarrer ici ("+(e&&e.message||e)+").";
+    $("err").classList.remove("hidden");
+  }
+};
+}
+</script>
+</body>
+</html>

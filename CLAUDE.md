@@ -23,6 +23,10 @@ App web (une seule page, `index.html`) pour un professeur de musique. Elle sert 
 - HTTPS obligatoire pour le micro. `sw.js` (service worker) garde la page, `reglages.js` et `lib/` pour l'usage hors ligne : réseau d'abord pour la page et les réglages, cache d'abord pour `lib/` (**changer `CACHE` dans sw.js si on modifie un fichier de lib/**). `model/` n'est pas géré par le service worker (Vosk le garde lui-même).
 - Test local : servir le dossier (`python -m http.server`) et ouvrir http://localhost:... ; Chrome headless avec `--use-fake-device-for-media-stream --use-file-for-fake-audio-capture=fichier.wav` permet de simuler le micro.
 
+## Test instrument (xylophone)
+- `test-instrument.html` : page de test séparée, pour vérifier la détection des lames avant d'en faire un 3e mode de réponse du jeu. Micro sans traitement (echoCancellation/noiseSuppression/autoGainControl à false). AnalyserNode fftSize 8192 ; attaque = niveau (RMS des 1024 derniers échantillons) > seuil et > 2,2 × moyenne ; puis YIN sur les 2048 derniers échantillons, affiné par le pic du spectre à ± 1,5 demi-ton (nécessaire pour les lames métalliques) ; vote sur ~90 ms. Seul le nom de note compte (pas l'octave). Sensibilité dans localStorage `ldn-sens`.
+- Testé seulement avec des sons synthétiques (bois et métal, gamme de do) : 8/8 justes.
+
 ## Pistes suivantes (à confirmer avec le prof)
 1. Tester Vosk sur de vrais téléphones (Android et iPhone, voix d'enfants) : justesse, rapidité, mémoire sur les vieux téléphones.
 2. Mode défilement : plusieurs notes à la suite qui avancent.
