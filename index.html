@@ -150,7 +150,8 @@ button:focus-visible,.chip:focus-within{outline:3px solid var(--gold);outline-of
 </section>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>
+<script src="lib/vexflow-bravura.js"></script>
+<script src="lib/vosk.js"></script>
 <script src="reglages.js"></script>
 <script>
 {
@@ -162,8 +163,7 @@ const CONFIG = Object.assign({
   motSecret: "PAPILLON",
   pourcentageRequis: 75,
   rapide: 2,
-  moyen: 4,
-  langue: "fr-FR"
+  moyen: 4
 }, (typeof REGLAGES === "object" && REGLAGES) || {});
 
 const NAMES = {c:"do",d:"ré",e:"mi",f:"fa",g:"sol",a:"la",b:"si"};
@@ -179,24 +179,17 @@ const RANGES = [{id:"staff",label:"Sur la portée"},{id:"ledger",label:"+ lignes
 const COUNTS = [10,20,30];
 const MODES = [{id:"voice",label:"🎤 À voix haute"},{id:"buttons",label:"Avec des boutons"}];
 
-/* mots que le moteur vocal peut écrire à la place du nom de note */
-const HOMO = {
-  "do":["do","dos","dot","doh","dau","ut","deau","eau","o","oh","au","haut","doe","dough","dho"],
-  "ré":["re","rai","raie","raies","rais","rait","ray","rez","reh","ret","rey","res","rhe","r"],
-  "mi":["mi","mie","mies","mis","mit","my","mii","mime","me","mes","met","mets","mai","mais","ni","nie","nid","m"],
-  "fa":["fa","fas","fat","far","pha","fah","va","vas","phare","fard","f"],
-  "sol":["sol","sole","soles","sols","saule","saul","solle","seul","sel","selle","soul","sold","solde","so","sot","seau","saut","sceau","sow"],
-  "la":["la","las","lat","lah","lad","law","l"],
-  "si":["si","scie","scies","sis","six","6","ci","cie","sie","scy","sit","see","sea","sy","c","s"]
-};
+/* Le moteur vocal (Vosk) est limité à ces 7 mots : il ne peut rien répondre d'autre
+   (ou « [unk] » pour un bruit / un mot inconnu). MAP : mot normalisé -> nom de note. */
+const GRAMMAR = ["do","ré","mi","fa","sol","la","si"];
 const MAP = {};
-for (const n in HOMO) for (const w of HOMO[n]) MAP[w] = n;
+for (const n of GRAMMAR) MAP[norm(n)] = n;
 
 const $ = id => document.getElementById(id);
 const store = {get(k,d){try{const v=localStorage.getItem("ldn-"+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("ldn-"+k,JSON.stringify(v))}catch(e){}}};
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const VOICE_OK = !!(window.Vosk && window.WebAssembly && window.Worker && (window.AudioContext||window.webkitAudioContext) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 
-let S = {clef:store.get("clef","treble"),range:store.get("range","staff"),count:store.get("count",20),mode:store.get("mode",SR?"voice":"buttons")};
+let S = {clef:store.get("clef","treble"),range:store.get("range","staff"),count:store.get("count",20),mode:store.get("mode",VOICE_OK?"voice":"buttons")};
 
 /* ---------- notes ---------- */
 function shift(key, n){ // monte/descend de n degrés
@@ -251,9 +244,15 @@ function renderHome(){
   chips("optMode","mode",MODES,S.mode,v=>{S.mode=v;store.set("mode",v);renderHome()});
   $("goalTxt").innerHTML = `Mot secret à gagner : obtiens <b>${needPts()} points</b> sur ${maxPts()}.`;
   const p = pool(); drawStaff($("heroStaff"), p[Math.floor(p.length/2)], null);
-  $("micInfo").textContent = S.mode==="voice"
-    ? (SR ? "Le navigateur va demander l'accès au micro : accepte. Parle clairement : « do », « ré », « mi »…" : "Ce navigateur ne reconnaît pas la voix (essaie Chrome ou Safari). Le jeu utilisera les boutons.")
-    : "Touche le bon nom de note le plus vite possible.";
+  if(S.mode==="voice" && VOICE_OK) loadModel();
+  renderMicInfo();
+}
+function renderMicInfo(){
+  $("micInfo").textContent = S.mode!=="voice" ? "Touche le bon nom de note le plus vite possible."
+    : !VOICE_OK ? "Ce navigateur ne permet pas la reconnaissance vocale. Le jeu utilisera les boutons."
+    : modelState==="ready" ? "Moteur vocal prêt ✓ (il marche même sans internet). Le navigateur va demander l'accès au micro : accepte."
+    : modelState==="error" ? "Le moteur vocal n'a pas pu se charger (connexion ?). Recharge la page pour réessayer, ou joue avec les boutons."
+    : "Chargement du moteur vocal… La première fois, il pèse 42 Mo (en wifi de préférence) ; ensuite il reste dans le téléphone.";
 }
 
 /* ---------- jeu ---------- */
@@ -264,15 +263,17 @@ function fmt(t){return t.toFixed(1).replace(".",",")+" s"}
 function startGame(){
   const p = pool(), seq = [];
   for(let i=0;i<S.count;i++){let k; do{k=p[Math.floor(Math.random()*p.length)]}while(seq.length && k===seq[seq.length-1] && p.length>1); seq.push(k)}
-  G = {seq,i:-1,score:0,res:[],err:0,lock:true,t0:0,useVoice:S.mode==="voice" && !!SR};
+  stopGame();
+  G = {seq,i:-1,score:0,res:[],err:0,lock:true,t0:0,useVoice:S.mode==="voice" && VOICE_OK};
   $("tot").textContent = S.count; $("pts").textContent = 0; $("fb").textContent = ""; $("heard").textContent = "";
   $("notice").classList.add("hidden");
   $("keys").classList.toggle("hidden", G.useVoice);
   $("micRow").classList.toggle("hidden", !G.useVoice);
   show("game");
-  if(G.useVoice) startRec(); // doit partir directement du clic
   drawStaff($("staff"), null, null);
-  countdown(3);
+  if(!G.useVoice) return countdown(3);
+  const g = G, c = $("count"); c.classList.remove("hidden"); c.textContent = "…";
+  startRec().then(()=>{ if(G===g) countdown(3) }); // doit partir directement du clic
 }
 function countdown(n){
   const c = $("count"); c.classList.remove("hidden"); c.textContent = n;
@@ -337,44 +338,76 @@ function finish(){
   G = null; show("results");
 }
 
-/* ---------- reconnaissance vocale ---------- */
-/* used[i] = nombre de mots du résultat n° i déjà utilisés (un mot ne sert qu'une fois).
-   - Bonne réponse : acceptée dès le texte provisoire, dans n'importe laquelle des alternatives (rapide).
-   - Mauvaise réponse : comptée seulement sur le texte définitif (évite les fausses erreurs). */
-let rec = null, recOn = false, used = {};
+/* ---------- reconnaissance vocale (Vosk : tourne dans le téléphone, sans internet) ----------
+   Le modèle (42 Mo) est téléchargé une fois puis gardé par le navigateur (IndexedDB).
+   used = mots de la phrase en cours déjà utilisés (un mot ne sert qu'une fois).
+   - Bonne réponse : acceptée dès le résultat partiel (rapide).
+   - Mauvaise réponse : comptée seulement sur le résultat final (évite les fausses erreurs). */
+const MODEL_URL = new URL("model/vosk-model-small-fr-0.22.tar.gz", location.href).href;
+let modelP = null, modelState = "idle", actx = null, stream = null, node = null, rcg = null, used = 0;
 function norm(s){return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g," ").trim()}
-const words = s => norm(s).split(" ").filter(Boolean);
+const words = s => norm(s).split(" ").filter(w=>w && w!=="unk");
 function setMic(on, txt){$("dot").classList.toggle("on", on); $("micState").textContent = txt}
-function startRec(){
-  try{
-    rec = new SR(); rec.lang = CONFIG.langue; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 5;
-    used = {}; recOn = true;
-    rec.onstart = ()=>setMic(true, "J'écoute…");
-    rec.onresult = e=>{
-      for(let i=e.resultIndex;i<e.results.length;i++){
-        const r = e.results[i], alts = Array.from(r, a=>words(a.transcript)), main = alts[0] || [];
-        if(main.length) $("heard").textContent = main.slice(-3).join(" ");
-        if(!G || G.lock){ used[i] = Math.max(used[i]||0, main.length); continue }
-        const from = used[i] || 0, good = nameOf(G.seq[G.i]);
-        let hit = -1;
-        for(const w of alts){ for(let k=from;k<w.length;k++) if(MAP[w[k]]===good){hit=k;break} if(hit>=0) break }
-        if(hit>=0){ used[i] = hit+1; answer(good); continue }
-        if(r.isFinal){
-          for(let k=main.length-1;k>=from;k--) if(MAP[main[k]]){ answer(MAP[main[k]]); break }
-          used[i] = main.length;
-        }
-      }
-    };
-    rec.onerror = e=>{
-      if(e.error==="not-allowed"||e.error==="service-not-allowed"||e.error==="network"||e.error==="audio-capture"){
-        recOn = false; fallback(e.error==="network" ? "La reconnaissance vocale a besoin d'internet." : "Le micro n'est pas autorisé.");
-      }
-    };
-    rec.onend = ()=>{ if(recOn && G){ used = {}; try{rec.start()}catch(err){} } else setMic(false, "Micro coupé") };
-    rec.start();
-  }catch(err){ fallback("Le micro ne peut pas démarrer ici.") }
+function loadModel(){
+  if(!modelP){
+    modelState = "loading";
+    modelP = new Promise((res, rej)=>{
+      const m = new Vosk.Model(MODEL_URL, -2);
+      m.on("load", x=> x.result ? res(m) : rej(new Error("chargement")));
+      m.on("error", x=> rej(new Error(x.error)));
+    }).then(m=>{ modelState = "ready"; renderMicInfo(); return m },
+            e=>{ modelState = "error"; modelP = null; renderMicInfo(); throw e });
+  }
+  return modelP;
 }
-function stopRec(){ recOn = false; if(rec){ try{rec.abort()}catch(e){} rec = null } setMic(false, "Micro coupé") }
+async function startRec(){
+  const g = G;
+  try{
+    // AudioContext et micro : à créer pendant le clic (exigence des navigateurs)
+    const AC = window.AudioContext || window.webkitAudioContext;
+    actx = new AC(); actx.resume();
+    const micP = navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1}});
+    setMic(false, modelState==="ready" ? "Préparation du micro…" : "Chargement du moteur vocal…");
+    const [model, st] = await Promise.all([loadModel(), micP]);
+    if(G!==g){ st.getTracks().forEach(t=>t.stop()); return false }
+    stream = st;
+    rcg = new model.KaldiRecognizer(actx.sampleRate, JSON.stringify([...GRAMMAR, "[unk]"]));
+    used = 0;
+    rcg.on("partialresult", m=>hear(m.result.partial, false));
+    rcg.on("result", m=>hear(m.result.text, true));
+    node = actx.createScriptProcessor(2048, 1, 1);
+    node.onaudioprocess = e=>{ if(rcg) try{ rcg.acceptWaveform(e.inputBuffer) }catch(err){} };
+    actx.createMediaStreamSource(stream).connect(node);
+    node.connect(actx.destination); // nécessaire pour que le traitement tourne (sortie silencieuse)
+    setMic(true, "J'écoute…");
+    return true;
+  }catch(err){
+    if(G!==g) return false;
+    stopRec();
+    fallback(err && err.name==="NotAllowedError" ? "Le micro n'est pas autorisé." : "Le moteur vocal n'a pas pu démarrer.");
+    return false;
+  }
+}
+function hear(txt, final){
+  const w = words(txt || "");
+  if(w.length) $("heard").textContent = w.slice(-3).map(x=>MAP[x]||x).join(" ");
+  if(G && !G.lock && G.i>=0){
+    const good = nameOf(G.seq[G.i]);
+    let hit = -1;
+    for(let k=used;k<w.length;k++) if(MAP[w[k]]===good){ hit = k; break }
+    if(hit>=0){ used = hit+1; answer(good) }
+    else if(final){ for(let k=w.length-1;k>=used;k--) if(MAP[w[k]]){ answer(MAP[w[k]]); break } }
+  }
+  if(!G || G.lock) used = Math.max(used, w.length);
+  if(final) used = 0;
+}
+function stopRec(){
+  if(node){ node.onaudioprocess = null; try{node.disconnect()}catch(e){} node = null }
+  if(rcg){ try{rcg.remove()}catch(e){} rcg = null }
+  if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null }
+  if(actx){ try{actx.close()}catch(e){} actx = null }
+  setMic(false, "Micro coupé");
+}
 function fallback(msg){
   if(!G) return;
   G.useVoice = false; $("micRow").classList.add("hidden"); $("keys").classList.remove("hidden");
@@ -391,6 +424,7 @@ $("homeBtn").onclick = ()=>{show("home"); renderHome()};
 $("quitBtn").onclick = ()=>{stopGame(); G = null; show("home"); renderHome()};
 document.addEventListener("visibilitychange", ()=>{ if(document.hidden && G){ stopGame(); G = null; show("home"); renderHome() } });
 renderHome();
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{}); // marche sans internet
 }
 </script>
 </body>
