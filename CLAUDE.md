@@ -4,7 +4,7 @@ App web (une seule page, `index.html`) pour un professeur de musique. Elle sert 
 
 ## Ce que fait l'app
 - Affiche une note à la fois sur une portée (clé de sol, fa, ut 3 ou ut 4), rendue avec VexFlow 4.2.3 (copie locale `lib/vexflow-bravura.js`, global `Vex`).
-- L'élève dit le nom de la note (do ré mi fa sol la si) ; reconnaissance **dans le téléphone, sans internet**, avec Vosk (`lib/vosk.js` = vosk-browser 0.0.8, WASM dans un Web Worker, global `Vosk`) et le modèle `model/vosk-model-small-fr-0.22.tar.gz` (42 Mo, archive avec un dossier racine). Grammaire limitée aux 7 notes + `[unk]`. La Web Speech API de Google a été abandonnée (trop d'erreurs sur les syllabes isolées : « me » pour « mi »…). Mode boutons en secours.
+- L'élève dit le nom de la note (do ré mi fa sol la si) ; reconnaissance **dans le téléphone, sans internet**, avec Vosk (`lib/vosk.js` = vosk-browser 0.0.8, WASM dans un Web Worker, global `Vosk`) et le modèle `model/vosk-model-small-fr-0.22.tar.gz` (42 Mo, archive avec un dossier racine). Grammaire limitée aux 7 notes + `[unk]`. La Web Speech API de Google a été abandonnée (trop d'erreurs sur les syllabes isolées : « me » pour « mi »…). Mode boutons en secours. 3e mode « 🎵 Avec un instrument » (xylophone…) : détection de hauteur dans le navigateur (voir plus bas).
 - Chrono par note (de l'affichage à la bonne réponse). Points : 3 si ≤ `rapide`, 2 si ≤ `moyen`, sinon 1 ; 0 si une mauvaise réponse a précédé. Temps maximum `tempsMax` (2 s par défaut, 0 = sans limite) : `timeUp()` donne 0 point, montre la réponse 0,9 s et passe à la note suivante (`G.to`).
 - Mot secret affiché si score ≥ `pourcentageRequis` % du max (100 % actuellement) (simple, pas sécurisé : c'est voulu, « l'élève joue le jeu »).
 - Écran de fin : score, temps moyen, erreurs, temps moyen par nom de note.
@@ -23,9 +23,10 @@ App web (une seule page, `index.html`) pour un professeur de musique. Elle sert 
 - HTTPS obligatoire pour le micro. `sw.js` (service worker) garde la page, `reglages.js` et `lib/` pour l'usage hors ligne : réseau d'abord pour la page et les réglages, cache d'abord pour `lib/` (**changer `CACHE` dans sw.js si on modifie un fichier de lib/**). `model/` n'est pas géré par le service worker (Vosk le garde lui-même).
 - Test local : servir le dossier (`python -m http.server`) et ouvrir http://localhost:... ; Chrome headless avec `--use-fake-device-for-media-stream --use-file-for-fake-audio-capture=fichier.wav` permet de simuler le micro.
 
-## Test instrument (xylophone)
-- `test-instrument.html` : page de test séparée, pour vérifier la détection des lames avant d'en faire un 3e mode de réponse du jeu. Micro sans traitement (echoCancellation/noiseSuppression/autoGainControl à false). AnalyserNode fftSize 8192 ; attaque = niveau (RMS des 1024 derniers échantillons) > seuil et > 2,2 × moyenne ; puis YIN sur les 2048 derniers échantillons, affiné par le pic du spectre à ± 1,5 demi-ton (nécessaire pour les lames métalliques) ; vote sur ~90 ms. Seul le nom de note compte (pas l'octave). Sensibilité dans localStorage `ldn-sens`.
-- Testé seulement avec des sons synthétiques (bois et métal, gamme de do) : 8/8 justes.
+## Mode instrument (xylophone)
+- Dans `index.html` : `startInstr()` / `insLoop()` / `played()` / `stopInstr()` (objet `ins`), même algorithme que `test-instrument.html` (page de test séparée, gardée pour régler/vérifier un instrument). `G.listen` = "voice" | "instr" | null (boutons). Une lame noire (dièse) compte comme une erreur. Sensibilité `S.sens` (1–10), curseur sur l'accueil en mode instrument.
+- Algorithme : Micro sans traitement (echoCancellation/noiseSuppression/autoGainControl à false). AnalyserNode fftSize 8192 ; attaque = niveau (RMS des 1024 derniers échantillons) > seuil et > 2,2 × moyenne ; puis YIN sur les 2048 derniers échantillons, affiné par le pic du spectre à ± 1,5 demi-ton (nécessaire pour les lames métalliques) ; vote sur ~90 ms. Seul le nom de note compte (pas l'octave). Sensibilité dans localStorage `ldn-sens`.
+- Testé avec des sons synthétiques (bois et métal) puis par le prof sur son xylophone : 8/8 notes reconnues immédiatement.
 
 ## Pistes suivantes (à confirmer avec le prof)
 1. Tester Vosk sur de vrais téléphones (Android et iPhone, voix d'enfants) : justesse, rapidité, mémoire sur les vieux téléphones.

@@ -52,13 +52,14 @@ button:focus-visible,.chip:focus-within{outline:3px solid var(--gold);outline-of
 </style>
 <section id="home">
   <h1>Lecture de notes</h1>
-  <p class="sub">Une note apparaît : dis son nom le plus vite possible.</p>
+  <p class="sub" id="subTxt">Une note apparaît : dis son nom le plus vite possible.</p>
   <div class="card hero"><div id="heroStaff"></div></div>
   <form class="panel" id="settings" onsubmit="return false">
     <div class="row"><span class="lab">Clé</span><div class="chips" id="optClef"></div></div>
     <div class="row"><span class="lab">Notes</span><div class="chips" id="optRange"></div></div>
     <div class="row"><span class="lab">Nombre de notes</span><div class="chips" id="optCount"></div></div>
     <div class="row"><span class="lab">Je réponds</span><div class="chips" id="optMode"></div></div>
+    <div class="row hidden" id="sensRow"><span class="lab">Sensibilité du micro : <span id="sensTxt"></span></span><input type="range" id="sens" min="1" max="10" step="1" style="width:100%;accent-color:#2b2a8c"><span style="display:block;font-size:13px;line-height:1.4;margin-top:4px;color:#5d5c78">Des notes apparaissent toutes seules ? Baisse-la. Des frappes oubliées ? Monte-la.</span></div>
   </form>
   <div class="goal"><span style="font-size:26px">🔒</span><span id="goalTxt"></span></div>
   <button class="go" id="startBtn">Commencer</button>
@@ -184,7 +185,7 @@ const CLEF_NAME = {treble:"clé de sol", bass:"clé de fa", alto:"clé d'ut 3", 
 function secretFor(clef){ const m = CONFIG.motSecret; return String(typeof m==="object" && m ? (m[CLEF_KEY[clef]] || "?") : m); }
 const RANGES = [{id:"staff",label:"Sur la portée"},{id:"ledger",label:"+ lignes supplémentaires"}];
 const COUNTS = [10,20,30];
-const MODES = [{id:"voice",label:"🎤 À voix haute"},{id:"buttons",label:"Avec des boutons"}];
+const MODES = [{id:"voice",label:"🎤 À voix haute"},{id:"instrument",label:"🎵 Avec un instrument"},{id:"buttons",label:"Avec des boutons"}];
 
 /* Le moteur vocal (Vosk) est limité à ces 7 mots : il ne peut rien répondre d'autre
    (ou « [unk] » pour un bruit / un mot inconnu). MAP : mot normalisé -> nom de note. */
@@ -196,7 +197,7 @@ const $ = id => document.getElementById(id);
 const store = {get(k,d){try{const v=localStorage.getItem("ldn-"+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("ldn-"+k,JSON.stringify(v))}catch(e){}}};
 const VOICE_OK = !!(window.Vosk && window.WebAssembly && window.Worker && (window.AudioContext||window.webkitAudioContext) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 
-let S = {clef:store.get("clef","treble"),range:store.get("range","staff"),count:store.get("count",20),mode:store.get("mode",VOICE_OK?"voice":"buttons")};
+let S = {clef:store.get("clef","treble"),range:store.get("range","staff"),count:store.get("count",20),mode:store.get("mode",VOICE_OK?"voice":"buttons"),sens:store.get("sens",6)};
 
 /* ---------- notes ---------- */
 function shift(key, n){ // monte/descend de n degrés
@@ -252,10 +253,14 @@ function renderHome(){
   $("goalTxt").innerHTML = `Mot secret à gagner : obtiens <b>${needPts()} points</b> sur ${maxPts()}.`;
   const p = pool(); drawStaff($("heroStaff"), p[Math.floor(p.length/2)], null);
   if(S.mode==="voice" && VOICE_OK) loadModel().catch(()=>{});
+  $("subTxt").textContent = "Une note apparaît : " + (S.mode==="instrument" ? "joue-la sur ton instrument" : S.mode==="buttons" ? "touche son nom" : "dis son nom") + " le plus vite possible.";
+  $("sensRow").classList.toggle("hidden", S.mode!=="instrument");
+  $("sens").value = S.sens; $("sensTxt").textContent = S.sens + " / 10";
   renderMicInfo();
 }
 function renderMicInfo(){
-  $("micInfo").textContent = S.mode!=="voice" ? "Touche le bon nom de note le plus vite possible."
+  $("micInfo").textContent = S.mode==="buttons" ? "Touche le bon nom de note le plus vite possible."
+    : S.mode==="instrument" ? (INSTR_OK ? "Pose le téléphone près de l'instrument et frappe une lame à la fois. Seul le nom de la note compte, pas l'octave. Le navigateur va demander l'accès au micro : accepte." : "Ce navigateur ne permet pas d'utiliser le micro. Le jeu utilisera les boutons.")
     : !VOICE_OK ? "Ce navigateur ne permet pas la reconnaissance vocale. Le jeu utilisera les boutons."
     : modelState==="ready" ? "Moteur vocal prêt ✓ (il marche même sans internet). Le navigateur va demander l'accès au micro : accepte."
     : modelState==="error" ? "Le moteur vocal n'a pas pu se charger (connexion ?). Recharge la page pour réessayer, ou joue avec les boutons."
@@ -271,16 +276,16 @@ function startGame(){
   const p = pool(), seq = [];
   for(let i=0;i<S.count;i++){let k; do{k=p[Math.floor(Math.random()*p.length)]}while(seq.length && k===seq[seq.length-1] && p.length>1); seq.push(k)}
   stopGame();
-  G = {seq,i:-1,score:0,res:[],err:0,lock:true,t0:0,useVoice:S.mode==="voice" && VOICE_OK};
+  G = {seq,i:-1,score:0,res:[],err:0,lock:true,t0:0,listen: S.mode==="voice" && VOICE_OK ? "voice" : S.mode==="instrument" && INSTR_OK ? "instr" : null};
   $("tot").textContent = S.count; $("pts").textContent = 0; $("fb").textContent = ""; $("heard").textContent = "";
   $("notice").classList.add("hidden");
-  $("keys").classList.toggle("hidden", G.useVoice);
-  $("micRow").classList.toggle("hidden", !G.useVoice);
+  $("keys").classList.toggle("hidden", !!G.listen);
+  $("micRow").classList.toggle("hidden", !G.listen);
   show("game");
   drawStaff($("staff"), null, null);
-  if(!G.useVoice) return countdown(3);
+  if(!G.listen) return countdown(3);
   const g = G, c = $("count"); c.classList.remove("hidden"); c.textContent = "…";
-  startRec().then(()=>{ if(G===g) countdown(3) }); // doit partir directement du clic
+  (G.listen==="voice" ? startRec() : startInstr()).then(()=>{ if(G===g) countdown(3) }); // doit partir directement du clic
 }
 function countdown(n){
   const c = $("count"); c.classList.remove("hidden"); c.textContent = n;
@@ -340,7 +345,7 @@ function rulesHtml(sc, max){
     ["Notes jouées", S.count],
     ["Score", `${sc} / ${max} points`],
     ["Temps max", CONFIG.tempsMax>0 ? `${String(CONFIG.tempsMax).replace(".",",")} s par note` : "sans limite"],
-    ["Réponse", G && G.useVoice ? "à voix haute" : "avec les boutons"],
+    ["Réponse", !G || !G.listen ? "avec les boutons" : G.listen==="voice" ? "à voix haute" : "avec un instrument"],
     ["Date", `${z(d.getDate())}/${z(d.getMonth()+1)}/${d.getFullYear()} à ${z(d.getHours())}h${z(d.getMinutes())}`]
   ];
   return rows.map(([k,v])=>`<b>${k}</b><span>${v}</span>`).join("");
@@ -440,11 +445,89 @@ function stopRec(){
   if(rcg){ try{rcg.remove()}catch(e){} rcg = null }
   if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null }
   if(actx){ try{actx.close()}catch(e){} actx = null }
+  stopInstr();
   setMic(false, "Micro coupé");
+}
+/* ---------- instrument (xylophone, métallophone…) : hauteur du son, dans le téléphone, sans internet ----------
+   Attaque = niveau (RMS des 1024 derniers échantillons) au-dessus du seuil et > 2,2 × la moyenne récente.
+   Puis YIN sur les 2048 derniers échantillons, affiné par le pic du spectre (lames métalliques), vote sur ~90 ms.
+   Seul le nom de la note compte (pas l'octave). Une lame qui résonne encore ne redéclenche pas : il faut une nouvelle frappe. */
+const PC_NAMES = ["do","do#","ré","ré#","mi","fa","fa#","sol","sol#","la","la#","si"];
+const INSTR_OK = !!((window.AudioContext||window.webkitAudioContext) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+let ins = null;
+const insThr = () => 0.004 * Math.pow(1.9, 10 - S.sens);
+function yin(x, sr){
+  const W = 1024, tMin = Math.floor(sr/4500), tMax = Math.min(W-1, Math.ceil(sr/120));
+  const d = new Float32Array(tMax+1);
+  for(let t=1;t<=tMax;t++){ let s=0; for(let i=0;i<W;i++){ const v=x[i]-x[i+t]; s+=v*v } d[t]=s }
+  let run=0; d[0]=1;
+  for(let t=1;t<=tMax;t++){ run+=d[t]; d[t] = run ? d[t]*t/run : 1 }
+  let tau=-1;
+  for(let t=tMin;t<=tMax;t++){ if(d[t]<0.15){ while(t+1<=tMax && d[t+1]<d[t]) t++; tau=t; break } }
+  if(tau<0){ let best=tMin; for(let t=tMin;t<=tMax;t++) if(d[t]<d[best]) best=t; if(d[best]>0.35) return null; tau=best }
+  const a=d[tau-1]??d[tau], b=d[tau], c=d[tau+1]??d[tau], den=a-2*b+c;
+  return {f: sr/(den ? tau + (a-c)/(2*den) : tau), conf: 1-b};
+}
+function refine(f){
+  const {an, spec, actx} = ins; an.getFloatFrequencyData(spec);
+  const bw = actx.sampleRate/an.fftSize, lo = Math.max(1, Math.floor(f*0.917/bw)), hi = Math.min(spec.length-2, Math.ceil(f*1.091/bw));
+  let k = lo; for(let i=lo;i<=hi;i++) if(spec[i]>spec[k]) k=i;
+  if(k<=lo || k>=hi) return f;
+  const a=spec[k-1], b=spec[k], c=spec[k+1], den=a-2*b+c;
+  return (k + (den ? (a-c)/(2*den) : 0)) * bw;
+}
+function insLoop(){
+  if(!ins) return;
+  const {an, buf, actx} = ins; an.getFloatTimeDomainData(buf);
+  let s=0; const N=1024; for(let i=buf.length-N;i<buf.length;i++) s+=buf[i]*buf[i];
+  const rms = Math.sqrt(s/N), now = performance.now();
+  if(!ins.collect && rms > insThr() && rms > ins.avg*2.2 && now-ins.last > 140){ ins.last = now; ins.collect = {t:now, votes:[]} }
+  ins.avg = ins.avg*0.85 + rms*0.15;
+  if(ins.collect){
+    const p = yin(buf.subarray(buf.length-2048), actx.sampleRate);
+    if(p && p.conf > 0.8 && p.f > 120){ p.f = refine(p.f); ins.collect.votes.push(p) }
+    if(now - ins.collect.t > 90 || ins.collect.votes.length >= 4){ played(ins.collect.votes); ins.collect = null }
+  }
+  ins.raf = requestAnimationFrame(insLoop);
+}
+function played(votes){
+  if(!votes.length) return;
+  const count = {};
+  for(const v of votes){ const pc = ((Math.round(69 + 12*Math.log2(v.f/440)) % 12) + 12) % 12; count[pc] = (count[pc]||0) + 1 }
+  const name = PC_NAMES[+Object.keys(count).sort((a,b)=>count[b]-count[a])[0]];
+  $("heard").textContent = name;
+  answer(name); // une lame noire (dièse) compte comme une erreur
+}
+async function startInstr(){
+  const g = G;
+  let actx = null;
+  try{
+    actx = new (window.AudioContext||window.webkitAudioContext)(); actx.resume(); // pendant le clic
+    setMic(false, "Préparation du micro…");
+    // pas de traitement du son : il abîme les sons percussifs
+    const st = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+    if(G!==g){ st.getTracks().forEach(t=>t.stop()); actx.close(); return false }
+    const an = actx.createAnalyser(); an.fftSize = 8192; an.smoothingTimeConstant = 0;
+    actx.createMediaStreamSource(st).connect(an);
+    ins = {actx, stream:st, an, buf:new Float32Array(an.fftSize), spec:new Float32Array(an.frequencyBinCount), raf:0, avg:0, last:0, collect:null};
+    setMic(true, "J'écoute l'instrument…");
+    insLoop();
+    return true;
+  }catch(err){
+    if(actx && !ins) try{actx.close()}catch(e){}
+    if(G!==g) return false;
+    fallback(err && err.name==="NotAllowedError" ? "Le micro n'est pas autorisé." : "Le micro n'a pas pu démarrer.");
+    return false;
+  }
+}
+function stopInstr(){
+  if(!ins) return;
+  cancelAnimationFrame(ins.raf); ins.stream.getTracks().forEach(t=>t.stop()); try{ins.actx.close()}catch(e){}
+  ins = null;
 }
 function fallback(msg){
   if(!G) return;
-  G.useVoice = false; $("micRow").classList.add("hidden"); $("keys").classList.remove("hidden");
+  stopRec(); G.listen = null; $("micRow").classList.add("hidden"); $("keys").classList.remove("hidden");
   const n = $("notice"); n.textContent = msg + " On continue avec les boutons."; n.classList.remove("hidden");
 }
 
@@ -452,6 +535,7 @@ function fallback(msg){
 $("keys").innerHTML = ORDER.map(n=>`<button data-n="${n}">${n}</button>`).join("");
 $("keys").addEventListener("pointerdown", e=>{const b=e.target.closest("button"); if(b){e.preventDefault(); answer(b.dataset.n)}});
 document.addEventListener("keydown", e=>{ if(!G) return; const i = "cdefgab".indexOf(e.key.toLowerCase()); if(i>=0) answer(NAMES["cdefgab"[i]]) });
+$("sens").oninput = e=>{ S.sens = +e.target.value; store.set("sens", S.sens); $("sensTxt").textContent = S.sens + " / 10" };
 $("startBtn").onclick = startGame;
 $("againBtn").onclick = startGame;
 $("homeBtn").onclick = ()=>{show("home"); renderHome()};
