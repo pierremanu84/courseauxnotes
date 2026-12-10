@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture de notes</title>
+<meta name="claude:search" content="Jeu d'entraînement à la lecture de notes pour élèves musiciens. Une note s'affiche sur une portée (clé de sol, de fa, d'ut 3 ou d'ut 4), l'élève dit son nom à voix haute ou touche un bouton, et l'app mesure le temps de réponse. Un score débloque un mot secret à montrer au professeur. Ressemble à une carte de solfège flash.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly classroom tool, calm and quick — a child should understand it in one glance.
+   IDEA: a solfège flash card — one big white card with a staff, held in a deep indigo music-room frame.
+   PICTURE: the staff with its single note, large, centre of every screen.
+   COLOUR and TYPE: indigo #2b2a8c frame, white card, green for right, red pencil for wrong; Atkinson Hyperlegible.
+   LAYOUT: one column, max 560px, card on top, controls under the thumb. */
+:root{color-scheme:light dark;--frame:light-dark(#2b2a8c,#16163f);--frame2:light-dark(#3d3cb0,#24245c);--card:light-dark(#fff,#f4f3ee);--ink:light-dark(#16161d,#eceaf6);--cardink:#16161d;--muted:light-dark(#5d5c78,#a9a8c6);--ok:#1c9a50;--ko:#d8352a;--gold:#ffc83d;--line:light-dark(#d9d8ea,#34345e);--panel:light-dark(#f3f2fb,#1d1d40)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--frame);color:#fff;font:17px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;min-height:100dvh;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:560px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+h1{font-size:32px;line-height:1.05;margin:8px 0 4px;text-wrap:balance}
+h2{font-size:20px;margin:0 0 10px}
+button{font:inherit;cursor:pointer;border:0;border-radius:14px;min-height:48px;padding:10px 18px}
+button:focus-visible,.chip:focus-within{outline:3px solid var(--gold);outline-offset:2px}
+.card{background:var(--card);color:var(--cardink);border-radius:22px;box-shadow:0 14px 0 -6px var(--frame2),0 20px 40px rgba(0,0,0,.25);position:relative;overflow:hidden}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- ========== ACCUEIL ========== -->
+<style>
+.sub{color:#d6d5ff;margin:0 0 18px}
+.hero{padding:6px 6px 0}
+.hero svg{display:block;width:100%;height:auto}
+.panel{background:var(--card);color:var(--cardink);border-radius:18px;padding:16px;margin-top:16px}
+.row{margin-bottom:14px}.row:last-child{margin-bottom:0}
+.lab{font-weight:700;font-size:15px;margin-bottom:6px;display:block}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{position:relative}
+.chip input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.chip span{display:flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:12px;border:2px solid #d9d8ea;background:#fff;font-size:16px}
+.chip input:checked+span{border-color:var(--frame);background:#2b2a8c;color:#fff;font-weight:700}
+.goal{display:flex;gap:12px;align-items:center;background:#fff6dc;color:#5a4300;border-radius:14px;padding:12px 14px;margin-top:16px;font-size:15px}
+.goal b{font-size:17px}
+.go{width:100%;margin-top:18px;background:var(--gold);color:#1d1600;font-weight:700;font-size:20px;min-height:58px;box-shadow:0 5px 0 #c8920a}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 #c8920a}
+.note-small{font-size:13px;color:#c7c6f0;margin-top:14px}
+</style>
+<section id="home">
+  <h1>Lecture de notes</h1>
+  <p class="sub">Une note apparaît : dis son nom le plus vite possible.</p>
+  <div class="card hero"><div id="heroStaff"></div></div>
+  <form class="panel" id="settings" onsubmit="return false">
+    <div class="row"><span class="lab">Clé</span><div class="chips" id="optClef"></div></div>
+    <div class="row"><span class="lab">Notes</span><div class="chips" id="optRange"></div></div>
+    <div class="row"><span class="lab">Nombre de notes</span><div class="chips" id="optCount"></div></div>
+    <div class="row"><span class="lab">Je réponds</span><div class="chips" id="optMode"></div></div>
+  </form>
+  <div class="goal"><span style="font-size:26px">🔒</span><span id="goalTxt"></span></div>
+  <button class="go" id="startBtn">Commencer</button>
+  <p class="note-small" id="micInfo"></p>
+</section>
+
+<!-- ========== JEU ========== -->
+<style>
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;font-size:16px}
+.pill{background:var(--frame2);border-radius:999px;padding:6px 14px;white-space:nowrap}
+.pill b{font-variant-numeric:tabular-nums}
+.quit{background:transparent;color:#d6d5ff;min-height:44px;padding:6px 10px;font-size:15px}
+.progress{height:6px;background:var(--frame2);border-radius:6px;overflow:hidden;margin-bottom:14px}
+.progress i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
+.stage{min-height:250px;display:flex;align-items:center;justify-content:center;padding:10px 4px}
+#staff{width:100%}#staff svg{display:block;width:100%;height:auto}
+.count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:96px;font-weight:700;color:var(--frame);background:var(--card)}
+.flash-ok{animation:ok .45s}.flash-ko{animation:ko .4s}
+@keyframes ok{0%{box-shadow:0 0 0 0 rgba(28,154,80,.9),0 14px 0 -6px var(--frame2)}100%{box-shadow:0 0 0 22px rgba(28,154,80,0),0 14px 0 -6px var(--frame2)}}
+@keyframes ko{0%,100%{transform:none}25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
+.timer{text-align:center;font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;margin:14px 0 2px;line-height:1}
+.fb{text-align:center;min-height:30px;font-size:19px;font-weight:700}
+.fb.ok{color:#7fe3a5}.fb.ko{color:#ffb3ab}
+.mic{display:flex;align-items:center;justify-content:center;gap:10px;color:#d6d5ff;font-size:15px;min-height:28px;margin-top:6px}
+.dot{width:12px;height:12px;border-radius:50%;background:#77779a;flex:none}
+.dot.on{background:#ff5a4f;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(255,90,79,0)}0%{box-shadow:0 0 0 0 rgba(255,90,79,.7)}}
+.heard{font-style:italic;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}
+.keys{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:16px}
+.keys button{background:#fff;color:#2b2a8c;font-weight:700;font-size:17px;padding:6px 0;min-height:58px;box-shadow:0 4px 0 #9998d6}
+.keys button:active{transform:translateY(3px);box-shadow:0 1px 0 #9998d6}
+.notice{background:#fff6dc;color:#5a4300;border-radius:12px;padding:10px 12px;font-size:15px;margin-top:12px}
+</style>
+<section id="game" class="hidden">
+  <div class="top">
+    <button class="quit" id="quitBtn">✕ Arrêter</button>
+    <span class="pill">Note <b id="idx">1</b>/<b id="tot">20</b></span>
+    <span class="pill"><b id="pts">0</b> pts</span>
+  </div>
+  <div class="progress"><i id="bar"></i></div>
+  <div class="card" id="cardGame"><div class="stage"><div id="staff"></div></div><div class="count hidden" id="count">3</div></div>
+  <div class="timer" id="timer">0,0 s</div>
+  <div class="fb" id="fb"></div>
+  <div class="mic" id="micRow"><span class="dot" id="dot"></span><span id="micState">Micro</span><span class="heard" id="heard"></span></div>
+  <div class="keys hidden" id="keys"></div>
+  <div class="notice hidden" id="notice"></div>
+</section>
+
+<!-- ========== RÉSULTATS ========== -->
+<style>
+.score{padding:22px 18px;text-align:center}
+.big{font-size:64px;font-weight:700;line-height:1;color:var(--frame)}
+.big small{font-size:26px;color:#5d5c78}
+.meter{height:14px;background:#e7e6f5;border-radius:8px;margin:16px 0 6px;position:relative}
+.meter i{display:block;height:100%;border-radius:8px;background:var(--frame)}
+.meter u{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--gold);border-radius:2px}
+.cap{font-size:14px;color:#5d5c78}
+.secret{margin-top:16px;border-radius:18px;padding:20px 16px;text-align:center;background:var(--gold);color:#1d1600}
+.secret .w{font-size:clamp(34px,11vw,52px);font-weight:700;letter-spacing:.06em;line-height:1.1;margin:6px 0;word-break:break-word}
+.secret.locked{background:var(--frame2);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
+.stat{background:var(--frame2);border-radius:14px;padding:12px 8px;text-align:center}
+.stat b{display:block;font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat span{font-size:13px;color:#d6d5ff}
+.per{margin-top:16px;background:var(--card);color:var(--cardink);border-radius:18px;padding:16px}
+.pr{display:grid;grid-template-columns:3em minmax(0,1fr) 4.8em;gap:10px;align-items:center;font-size:16px;margin:6px 0}
+.pr .t{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pr .b{height:12px;background:#e7e6f5;border-radius:6px;overflow:hidden}
+.pr .b i{display:block;height:100%;background:var(--frame);border-radius:6px}
+.pr .b i.slow{background:var(--ko)}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.acts .sec{background:var(--frame2);color:#fff}
+</style>
+<section id="results" class="hidden">
+  <h1 id="resTitle">Bravo !</h1>
+  <div class="card score">
+    <div class="big"><span id="rScore">0</span> <small>/ <span id="rMax">60</span> pts</small></div>
+    <div class="meter"><i id="rBar"></i><u id="rGoal"></u></div>
+    <div class="cap" id="rCap"></div>
+  </div>
+  <div class="secret" id="secretBox"></div>
+  <div class="stats">
+    <div class="stat"><b id="sAvg">–</b><span>temps moyen</span></div>
+    <div class="stat"><b id="sBest">–</b><span>plus rapide</span></div>
+    <div class="stat"><b id="sErr">0</b><span>erreurs</span></div>
+  </div>
+  <div class="per"><h2>Temps moyen par note</h2><div id="perNote"></div><p class="cap" style="margin:10px 0 0">En rouge : les notes à retravailler.</p></div>
+  <div class="acts"><button class="sec" id="homeBtn">Réglages</button><button class="go" style="margin:0" id="againBtn">Rejouer</button></div>
+</section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>
+<script>
+{
+/* =====================================================================
+   RÉGLAGES DU PROFESSEUR — à modifier ici
+   ===================================================================== */
+const CONFIG = {
+  motSecret: "PAPILLON",     // le mot que l'élève doit te rapporter
+  pourcentageRequis: 75,     // % des points maximum pour débloquer le mot
+  rapide: 2,                 // réponse en moins de 2 s  -> 3 points
+  moyen: 4,                  // réponse en moins de 4 s  -> 2 points (sinon 1 point ; 0 si erreur avant)
+  langue: "fr-FR"            // reconnaissance vocale ("fr-BE" possible aussi)
+};
+
+const NAMES = {c:"do",d:"ré",e:"mi",f:"fa",g:"sol",a:"la",b:"si"};
+const ORDER = ["do","ré","mi","fa","sol","la","si"];
+const LET = ["c","d","e","f","g","a","b"];
+const CLEFS = [
+  {id:"treble",label:"Sol",bottom:"e/4"},
+  {id:"bass",label:"Fa",bottom:"g/2"},
+  {id:"alto",label:"Ut 3",bottom:"f/3"},
+  {id:"tenor",label:"Ut 4",bottom:"d/3"}
+];
+const RANGES = [{id:"staff",label:"Sur la portée"},{id:"ledger",label:"+ lignes supplémentaires"}];
+const COUNTS = [10,20,30];
+const MODES = [{id:"voice",label:"🎤 À voix haute"},{id:"buttons",label:"Avec des boutons"}];
+
+/* mots que le moteur vocal peut écrire à la place du nom de note */
+const HOMO = {
+  "do":["do","dos","dot","doh","dau","ut","deau"],
+  "ré":["re","rai","raie","raies","rais","rait","ray","rez","reh","ret"],
+  "mi":["mi","mie","mies","mis","mit","my","mii","mime"],
+  "fa":["fa","fas","fat","far","pha","fah"],
+  "sol":["sol","sole","soles","sols","saule","saul","solle"],
+  "la":["la","las","lat","lah","lad"],
+  "si":["si","scie","scies","sis","six","6","ci","cie","sie","scy","sit"]
+};
+const MAP = {};
+for (const n in HOMO) for (const w of HOMO[n]) MAP[w] = n;
+
+const $ = id => document.getElementById(id);
+const store = {get(k,d){try{const v=localStorage.getItem("ldn-"+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("ldn-"+k,JSON.stringify(v))}catch(e){}}};
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+let S = {clef:store.get("clef","treble"),range:store.get("range","staff"),count:store.get("count",20),mode:store.get("mode",SR?"voice":"buttons")};
+
+/* ---------- notes ---------- */
+function shift(key, n){ // monte/descend de n degrés
+  let [l,o] = key.split("/"); let i = LET.indexOf(l) + n; o = +o;
+  while(i<0){i+=7;o--} while(i>6){i-=7;o++}
+  return LET[i]+"/"+o;
+}
+function pool(){
+  const c = CLEFS.find(x=>x.id===S.clef);
+  const lo = S.range==="ledger" ? -4 : 0, hi = S.range==="ledger" ? 12 : 8;
+  const out=[]; for(let s=lo;s<=hi;s++) out.push(shift(c.bottom,s)); return out;
+}
+const nameOf = k => NAMES[k[0]];
+
+/* ---------- portée (VexFlow) ---------- */
+function drawStaff(el, key, color, clef){
+  el.innerHTML = "";
+  if(!window.Vex){el.innerHTML='<p style="padding:20px;text-align:center">Impossible de charger la portée. Vérifie la connexion internet puis recharge la page.</p>';return}
+  const VF = Vex.Flow, W = 230, H = 150;
+  const r = new VF.Renderer(el, VF.Renderer.Backends.SVG); r.resize(W,H);
+  const ctx = r.getContext();
+  const st = new VF.Stave(8, 20, W-16); st.addClef(clef||S.clef); st.setContext(ctx).draw();
+  if(key){
+    const n = new VF.StaveNote({keys:[key],duration:"w",clef:clef||S.clef});
+    if(color) n.setStyle({fillStyle:color,strokeStyle:color});
+    const v = new VF.Voice({num_beats:4,beat_value:4}).addTickables([n]);
+    new VF.Formatter().joinVoices([v]).format([v], 10);
+    v.draw(ctx, st);
+    const g = el.querySelector(".vf-stavenote");
+    if(g){ const bb = g.getBBox(), mid = (st.getNoteStartX()+st.getNoteEndX())/2;
+      g.setAttribute("transform", `translate(${(mid - bb.x - bb.width/2).toFixed(1)} 0)`); }
+  }
+  const svg = el.querySelector("svg");
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`); svg.removeAttribute("width"); svg.removeAttribute("height"); svg.style.width = "100%"; svg.style.height = "auto";
+  svg.setAttribute("role","img"); svg.setAttribute("aria-label", key ? "Note à lire" : "Portée");
+}
+
+/* ---------- accueil ---------- */
+function chips(id, name, items, cur, onPick){
+  $(id).innerHTML = items.map(it=>{
+    const v = typeof it==="object"?it.id:it, l = typeof it==="object"?it.label:it;
+    return `<label class="chip"><input type="radio" name="${name}" value="${v}" ${String(v)===String(cur)?"checked":""}><span>${l}</span></label>`;
+  }).join("");
+  $(id).onchange = e => onPick(e.target.value);
+}
+function maxPts(){return S.count*3}
+function needPts(){return Math.ceil(maxPts()*CONFIG.pourcentageRequis/100)}
+function renderHome(){
+  chips("optClef","clef",CLEFS,S.clef,v=>{S.clef=v;store.set("clef",v);renderHome()});
+  chips("optRange","range",RANGES,S.range,v=>{S.range=v;store.set("range",v);renderHome()});
+  chips("optCount","count",COUNTS,S.count,v=>{S.count=+v;store.set("count",+v);renderHome()});
+  chips("optMode","mode",MODES,S.mode,v=>{S.mode=v;store.set("mode",v);renderHome()});
+  $("goalTxt").innerHTML = `Mot secret à gagner : obtiens <b>${needPts()} points</b> sur ${maxPts()}.`;
+  const p = pool(); drawStaff($("heroStaff"), p[Math.floor(p.length/2)], null);
+  $("micInfo").textContent = S.mode==="voice"
+    ? (SR ? "Le navigateur va demander l'accès au micro : accepte. Parle clairement : « do », « ré », « mi »…" : "Ce navigateur ne reconnaît pas la voix (essaie Chrome ou Safari). Le jeu utilisera les boutons.")
+    : "Touche le bon nom de note le plus vite possible.";
+}
+
+/* ---------- jeu ---------- */
+let G = null, raf = 0;
+function show(id){for(const s of ["home","game","results"]) $(s).classList.toggle("hidden", s!==id); window.scrollTo(0,0)}
+function fmt(t){return t.toFixed(1).replace(".",",")+" s"}
+
+function startGame(){
+  const p = pool(), seq = [];
+  for(let i=0;i<S.count;i++){let k; do{k=p[Math.floor(Math.random()*p.length)]}while(seq.length && k===seq[seq.length-1] && p.length>1); seq.push(k)}
+  G = {seq,i:-1,score:0,res:[],err:0,lock:true,t0:0,useVoice:S.mode==="voice" && !!SR};
+  $("tot").textContent = S.count; $("pts").textContent = 0; $("fb").textContent = ""; $("heard").textContent = "";
+  $("notice").classList.add("hidden");
+  $("keys").classList.toggle("hidden", G.useVoice);
+  $("micRow").classList.toggle("hidden", !G.useVoice);
+  show("game");
+  if(G.useVoice) startRec(); // doit partir directement du clic
+  drawStaff($("staff"), null, null);
+  countdown(3);
+}
+function countdown(n){
+  const c = $("count"); c.classList.remove("hidden"); c.textContent = n;
+  if(n===0){c.classList.add("hidden"); next(); return}
+  G.cd = setTimeout(()=>countdown(n-1), 700);
+}
+function next(){
+  G.i++;
+  if(G.i>=G.seq.length) return finish();
+  G.err = 0; G.lock = false;
+  $("idx").textContent = G.i+1; $("bar").style.width = (G.i/G.seq.length*100)+"%";
+  drawStaff($("staff"), G.seq[G.i], null);
+  G.t0 = performance.now();
+  cancelAnimationFrame(raf);
+  const tick = ()=>{ if(!G||G.lock) return; $("timer").textContent = fmt((performance.now()-G.t0)/1000); raf = requestAnimationFrame(tick)}; tick();
+}
+function answer(name){
+  if(!G || G.lock) return;
+  const key = G.seq[G.i], good = nameOf(key), card = $("cardGame");
+  if(name===good){
+    G.lock = true;
+    const t = (performance.now()-G.t0)/1000;
+    const p = G.err ? 0 : t<=CONFIG.rapide ? 3 : t<=CONFIG.moyen ? 2 : 1;
+    G.score += p; G.res.push({key,name:good,t,err:G.err,p});
+    $("timer").textContent = fmt(t); $("pts").textContent = G.score;
+    $("fb").className = "fb ok"; $("fb").textContent = `${good} ✓ ${p ? "+"+p : "(0 pt, il y a eu une erreur)"}`;
+    drawStaff($("staff"), key, "#1c9a50");
+    card.classList.remove("flash-ok"); void card.offsetWidth; card.classList.add("flash-ok");
+    setTimeout(next, 550);
+  } else {
+    G.err++;
+    $("fb").className = "fb ko"; $("fb").textContent = `Non, ce n'est pas « ${name} »`;
+    drawStaff($("staff"), key, "#d8352a");
+    card.classList.remove("flash-ko"); void card.offsetWidth; card.classList.add("flash-ko");
+    setTimeout(()=>{ if(G && !G.lock && G.seq[G.i]===key) drawStaff($("staff"), key, null)}, 450);
+  }
+}
+function stopGame(){
+  if(G){clearTimeout(G.cd); G.lock = true}
+  cancelAnimationFrame(raf); stopRec();
+}
+function finish(){
+  const res = G.res; stopGame(); $("bar").style.width = "100%";
+  const max = maxPts(), need = needPts(), sc = G.score, won = sc>=need;
+  $("resTitle").textContent = won ? "Bravo, mot secret débloqué !" : sc>=need*0.7 ? "Presque !" : "Continue à t'entraîner !";
+  $("rScore").textContent = sc; $("rMax").textContent = max;
+  $("rBar").style.width = Math.min(100, sc/max*100)+"%"; $("rGoal").style.left = (need/max*100)+"%";
+  $("rCap").textContent = `Objectif pour le mot secret : ${need} points`;
+  const box = $("secretBox");
+  box.className = "secret" + (won ? "" : " locked");
+  box.innerHTML = won
+    ? `<div>Le mot secret est :</div><div class="w"></div><div class="cap" style="color:#5a4300">Montre-le à ton professeur.</div>`
+    : `<div style="font-size:30px">🔒</div><div>Encore <b>${need-sc} point${need-sc>1?"s":""}</b> pour découvrir le mot secret.</div>`;
+  if(won) box.querySelector(".w").textContent = CONFIG.motSecret;
+  const ts = res.map(r=>r.t);
+  $("sAvg").textContent = ts.length ? fmt(ts.reduce((a,b)=>a+b,0)/ts.length) : "–";
+  $("sBest").textContent = ts.length ? fmt(Math.min(...ts)) : "–";
+  $("sErr").textContent = res.reduce((a,r)=>a+r.err,0);
+  const by = ORDER.map(n=>{const rs=res.filter(r=>r.name===n); return {n, c:rs.length, avg: rs.length ? rs.reduce((a,r)=>a+r.t,0)/rs.length : 0, e: rs.reduce((a,r)=>a+r.err,0)}}).filter(x=>x.c);
+  const top = Math.max(...by.map(x=>x.avg), 1);
+  $("perNote").innerHTML = by.map(x=>`<div class="pr"><b>${x.n}</b><div class="b"><i class="${x.avg>CONFIG.moyen||x.e?"slow":""}" style="width:${x.avg/top*100}%"></i></div><span class="t">${fmt(x.avg)}${x.e?" ✗"+x.e:""}</span></div>`).join("");
+  G = null; show("results");
+}
+
+/* ---------- reconnaissance vocale ---------- */
+let rec = null, recOn = false, handled = 0;
+function norm(s){return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g," ").trim()}
+function setMic(on, txt){$("dot").classList.toggle("on", on); $("micState").textContent = txt}
+function startRec(){
+  try{
+    rec = new SR(); rec.lang = CONFIG.langue; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+    handled = 0; recOn = true;
+    rec.onstart = ()=>setMic(true, "J'écoute…");
+    rec.onresult = e=>{
+      let txt = ""; for(const r of e.results) txt += " " + r[0].transcript;
+      const w = norm(txt).split(" ").filter(Boolean);
+      if(w.length < handled) handled = w.length;
+      $("heard").textContent = w.slice(-3).join(" ");
+      if(!G || G.lock){ handled = w.length; return }
+      for(let k=handled;k<w.length;k++){
+        const n = MAP[w[k]];
+        if(n){ handled = k+1; answer(n); if(!G || G.lock){ handled = w.length; break } }
+      }
+    };
+    rec.onerror = e=>{
+      if(e.error==="not-allowed"||e.error==="service-not-allowed"||e.error==="network"||e.error==="audio-capture"){
+        recOn = false; fallback(e.error==="network" ? "La reconnaissance vocale a besoin d'internet." : "Le micro n'est pas autorisé.");
+      }
+    };
+    rec.onend = ()=>{ if(recOn && G){ handled = 0; try{rec.start()}catch(err){} } else setMic(false, "Micro coupé") };
+    rec.start();
+  }catch(err){ fallback("Le micro ne peut pas démarrer ici.") }
+}
+function stopRec(){ recOn = false; if(rec){ try{rec.abort()}catch(e){} rec = null } setMic(false, "Micro coupé") }
+function fallback(msg){
+  if(!G) return;
+  G.useVoice = false; $("micRow").classList.add("hidden"); $("keys").classList.remove("hidden");
+  const n = $("notice"); n.textContent = msg + " On continue avec les boutons."; n.classList.remove("hidden");
+}
+
+/* ---------- liaisons ---------- */
+$("keys").innerHTML = ORDER.map(n=>`<button data-n="${n}">${n}</button>`).join("");
+$("keys").addEventListener("pointerdown", e=>{const b=e.target.closest("button"); if(b){e.preventDefault(); answer(b.dataset.n)}});
+document.addEventListener("keydown", e=>{ if(!G) return; const i = "cdefgab".indexOf(e.key.toLowerCase()); if(i>=0) answer(NAMES["cdefgab"[i]]) });
+$("startBtn").onclick = startGame;
+$("againBtn").onclick = startGame;
+$("homeBtn").onclick = ()=>{show("home"); renderHome()};
+$("quitBtn").onclick = ()=>{stopGame(); G = null; show("home"); renderHome()};
+document.addEventListener("visibilitychange", ()=>{ if(document.hidden && G){ stopGame(); G = null; show("home"); renderHome() } });
+renderHome();
+}
+</script>
+</body>
+</html>
