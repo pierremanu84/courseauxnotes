@@ -82,29 +82,30 @@ let actx, an, buf, spec, raf = 0, running = false;
 let avg = 0, lastOnset = 0, collect = null, sens = +localStorage.getItem("ldn-sens") || 6;
 const thr = () => 0.004 * Math.pow(1.9, 10 - sens); // seuil de niveau (RMS) selon la sensibilité
 
-/* YIN : renvoie {f, conf} (fréquence fondamentale, confiance 0–1) ou null */
-function yin(x, sr){
-  const W = 1024, tMin = Math.floor(sr/4500), tMax = Math.min(W-1, Math.ceil(sr/120));
-  const d = new Float32Array(tMax+1);
-  for(let t=1;t<=tMax;t++){ let s=0; for(let i=0;i<W;i++){ const v=x[i]-x[i+t]; s+=v*v } d[t]=s }
-  let run=0; d[0]=1;
-  for(let t=1;t<=tMax;t++){ run+=d[t]; d[t] = run ? d[t]*t/run : 1 }
-  let tau=-1;
-  for(let t=tMin;t<=tMax;t++){ if(d[t]<0.15){ while(t+1<=tMax && d[t+1]<d[t]) t++; tau=t; break } }
-  if(tau<0){ let best=tMin; for(let t=tMin;t<=tMax;t++) if(d[t]<d[best]) best=t; if(d[best]>0.35) return null; tau=best }
-  const a=d[tau-1]??d[tau], b=d[tau], c=d[tau+1]??d[tau], den=a-2*b+c;
-  const tt = den ? tau + (a-c)/(2*den) : tau;
-  return {f: sr/tt, conf: 1-b};
-}
-/* affine la fréquence avec le spectre : plus haut pic à ± 1,5 demi-ton de l'estimation YIN
-   (les lames métalliques ont des harmoniques « fausses » qui décalent YIN) */
-function refine(f){
-  an.getFloatFrequencyData(spec);
-  const bw = actx.sampleRate/an.fftSize, lo = Math.max(1, Math.floor(f*0.917/bw)), hi = Math.min(spec.length-2, Math.ceil(f*1.091/bw));
+/* Hauteur par le spectre. On ne regarde que ce qui est NOUVEAU depuis la frappe (pic qui a monté
+   d'au moins 8 dB par rapport au spectre d'avant la frappe, « pre ») : une lame qui résonne encore est ignorée.
+   Le pic nouveau le plus fort entre 120 et 4500 Hz = la fréquence propre de la lame.
+   Si un pic nouveau 3 fois plus grave existe et n'est pas beaucoup plus faible, c'est lui la note
+   (les lames de xylophone en bois ont une harmonique accordée 3 fois plus haut).
+   (Une première version utilisait YIN : sur les frappes fortes de lames métalliques, il trouvait
+   une fréquence 4 ou 8 fois trop grave et se trompait de note.) */
+const HIST = 6;              // spectres gardés (~100 ms) : « pre » = spectre d'avant la frappe
+let hist = [], pre = null;
+function band(){ const bw = actx.sampleRate/an.fftSize; return [Math.ceil(120/bw), Math.floor(4500/bw), bw] }
+function peakNear(f, tol){ // plus haut pic nouveau (dB, fréquence interpolée) à ± tol autour de f
+  const bw = actx.sampleRate/an.fftSize, lo = Math.max(1, Math.floor(f*(1-tol)/bw)), hi = Math.min(spec.length-2, Math.ceil(f*(1+tol)/bw));
   let k = lo; for(let i=lo;i<=hi;i++) if(spec[i]>spec[k]) k=i;
-  if(k<=lo || k>=hi) return f; // pas de vrai pic dans la fenêtre
   const a=spec[k-1], b=spec[k], c=spec[k+1], den=a-2*b+c;
-  return (k + (den ? (a-c)/(2*den) : 0)) * bw;
+  return {db:b, rise: pre ? b-pre[k] : 99, f:(k + (den ? (a-c)/(2*den) : 0)) * bw, edge: k<=lo || k>=hi};
+}
+function pitch(){
+  const [lo, hi, bw] = band();
+  let k = -1, sum = 0;
+  for(let i=lo;i<=hi;i++){ sum += spec[i]; if((!pre || spec[i]-pre[i] > 8) && (k<0 || spec[i]>spec[k])) k=i }
+  if(k<0 || spec[k] - sum/(hi-lo+1) < 25) return null; // pas de note nette et nouvelle (bruit de frappe, voix…)
+  const top = peakNear(k*bw, 0.02);
+  if(top.f/3 >= 120){ const low = peakNear(top.f/3, 0.03); if(!low.edge && low.rise > 8 && low.db > top.db - 15) return {f: low.f} }
+  return {f: top.f};
 }
 function noteOf(f){
   const m = 69 + 12*Math.log2(f/440), r = Math.round(m);
@@ -117,13 +118,18 @@ function loop(){
   let s=0; const N = 1024; for(let i=buf.length-N;i<buf.length;i++) s+=buf[i]*buf[i];
   const rms = Math.sqrt(s/N), now = performance.now(), T = thr();
   $("lvl").style.width = Math.min(100, rms/0.2*100)+"%";
+  an.getFloatFrequencyData(spec);
+  const old = hist.length >= HIST ? hist[0] : null;
   // attaque = montée brusque du niveau au-dessus du seuil
-  if(!collect && rms > T && rms > avg*2.2 && now-lastOnset > 140){ lastOnset = now; collect = {t:now, votes:[]} }
+  if(!collect && rms > T && rms > avg*2.2 && now-lastOnset > 150){
+    lastOnset = now; collect = {t:now, votes:[]}; pre = old;
+  }
   avg = avg*0.85 + rms*0.15;
+  hist.push(spec.slice()); if(hist.length > HIST) hist.shift();
   if(collect){
-    const p = yin(buf.subarray(buf.length-2048), actx.sampleRate);
-    if(p && p.conf > 0.8 && p.f > 120){ p.f = refine(p.f); collect.votes.push(p) }
-    if(now - collect.t > 90 || collect.votes.length >= 4){ decide(collect.votes); collect = null }
+    // on laisse passer le bruit de la frappe (~25 ms), puis on mesure pendant ~100 ms
+    if(now - collect.t > 25){ const p = pitch(); if(p) collect.votes.push(p) }
+    if(now - collect.t > 130 || collect.votes.length >= 5){ decide(collect.votes); collect = null }
   }
   raf = requestAnimationFrame(loop);
 }

@@ -449,44 +449,43 @@ function stopRec(){
   setMic(false, "Micro coupé");
 }
 /* ---------- instrument (xylophone, métallophone…) : hauteur du son, dans le téléphone, sans internet ----------
-   Attaque = niveau (RMS des 1024 derniers échantillons) au-dessus du seuil et > 2,2 × la moyenne récente.
-   Puis YIN sur les 2048 derniers échantillons, affiné par le pic du spectre (lames métalliques), vote sur ~90 ms.
-   Seul le nom de la note compte (pas l'octave). Une lame qui résonne encore ne redéclenche pas : il faut une nouvelle frappe. */
+   Même méthode que test-instrument.html (voir ses commentaires) :
+   - attaque = niveau (RMS des 1024 derniers échantillons) au-dessus du seuil et > 2,2 × la moyenne récente ;
+   - on laisse passer le bruit de frappe (25 ms) puis on vote pendant ~100 ms ;
+   - hauteur = pic du spectre le plus fort parmi ceux apparus depuis la frappe (« pre » = spectre d'avant),
+     ou le pic 3 fois plus grave s'il existe (harmonique accordée des lames en bois).
+   (YIN a été abandonné : sur les frappes fortes, il donnait une fréquence 4 ou 8 fois trop grave → mauvaise note.)
+   Seul le nom de la note compte (pas l'octave). Une lame qui résonne encore ne redéclenche pas. */
 const PC_NAMES = ["do","do#","ré","ré#","mi","fa","fa#","sol","sol#","la","la#","si"];
 const INSTR_OK = !!((window.AudioContext||window.webkitAudioContext) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 let ins = null;
 const insThr = () => 0.004 * Math.pow(1.9, 10 - S.sens);
-function yin(x, sr){
-  const W = 1024, tMin = Math.floor(sr/4500), tMax = Math.min(W-1, Math.ceil(sr/120));
-  const d = new Float32Array(tMax+1);
-  for(let t=1;t<=tMax;t++){ let s=0; for(let i=0;i<W;i++){ const v=x[i]-x[i+t]; s+=v*v } d[t]=s }
-  let run=0; d[0]=1;
-  for(let t=1;t<=tMax;t++){ run+=d[t]; d[t] = run ? d[t]*t/run : 1 }
-  let tau=-1;
-  for(let t=tMin;t<=tMax;t++){ if(d[t]<0.15){ while(t+1<=tMax && d[t+1]<d[t]) t++; tau=t; break } }
-  if(tau<0){ let best=tMin; for(let t=tMin;t<=tMax;t++) if(d[t]<d[best]) best=t; if(d[best]>0.35) return null; tau=best }
-  const a=d[tau-1]??d[tau], b=d[tau], c=d[tau+1]??d[tau], den=a-2*b+c;
-  return {f: sr/(den ? tau + (a-c)/(2*den) : tau), conf: 1-b};
-}
-function refine(f){
-  const {an, spec, actx} = ins; an.getFloatFrequencyData(spec);
-  const bw = actx.sampleRate/an.fftSize, lo = Math.max(1, Math.floor(f*0.917/bw)), hi = Math.min(spec.length-2, Math.ceil(f*1.091/bw));
+function peakNear(f, tol){
+  const {spec, pre, bw} = ins, lo = Math.max(1, Math.floor(f*(1-tol)/bw)), hi = Math.min(spec.length-2, Math.ceil(f*(1+tol)/bw));
   let k = lo; for(let i=lo;i<=hi;i++) if(spec[i]>spec[k]) k=i;
-  if(k<=lo || k>=hi) return f;
   const a=spec[k-1], b=spec[k], c=spec[k+1], den=a-2*b+c;
-  return (k + (den ? (a-c)/(2*den) : 0)) * bw;
+  return {db:b, rise: pre ? b-pre[k] : 99, f:(k + (den ? (a-c)/(2*den) : 0)) * bw, edge: k<=lo || k>=hi};
+}
+function pitch(){
+  const {spec, pre, bw} = ins, lo = Math.ceil(120/bw), hi = Math.floor(4500/bw);
+  let k = -1, sum = 0;
+  for(let i=lo;i<=hi;i++){ sum += spec[i]; if((!pre || spec[i]-pre[i] > 8) && (k<0 || spec[i]>spec[k])) k=i }
+  if(k<0 || spec[k] - sum/(hi-lo+1) < 25) return null; // pas de note nette et nouvelle
+  const top = peakNear(k*bw, 0.02);
+  if(top.f/3 >= 120){ const low = peakNear(top.f/3, 0.03); if(!low.edge && low.rise > 8 && low.db > top.db - 15) return low.f }
+  return top.f;
 }
 function insLoop(){
   if(!ins) return;
-  const {an, buf, actx} = ins; an.getFloatTimeDomainData(buf);
+  const {an, buf} = ins; an.getFloatTimeDomainData(buf); an.getFloatFrequencyData(ins.spec);
   let s=0; const N=1024; for(let i=buf.length-N;i<buf.length;i++) s+=buf[i]*buf[i];
-  const rms = Math.sqrt(s/N), now = performance.now();
-  if(!ins.collect && rms > insThr() && rms > ins.avg*2.2 && now-ins.last > 140){ ins.last = now; ins.collect = {t:now, votes:[]} }
+  const rms = Math.sqrt(s/N), now = performance.now(), old = ins.hist.length >= 6 ? ins.hist[0] : null;
+  if(!ins.collect && rms > insThr() && rms > ins.avg*2.2 && now-ins.last > 150){ ins.last = now; ins.collect = {t:now, votes:[]}; ins.pre = old }
   ins.avg = ins.avg*0.85 + rms*0.15;
+  ins.hist.push(ins.spec.slice()); if(ins.hist.length > 6) ins.hist.shift();
   if(ins.collect){
-    const p = yin(buf.subarray(buf.length-2048), actx.sampleRate);
-    if(p && p.conf > 0.8 && p.f > 120){ p.f = refine(p.f); ins.collect.votes.push(p) }
-    if(now - ins.collect.t > 90 || ins.collect.votes.length >= 4){ played(ins.collect.votes); ins.collect = null }
+    if(now - ins.collect.t > 25){ const f = pitch(); if(f) ins.collect.votes.push({f}) }
+    if(now - ins.collect.t > 130 || ins.collect.votes.length >= 5){ played(ins.collect.votes); ins.collect = null }
   }
   ins.raf = requestAnimationFrame(insLoop);
 }
@@ -509,7 +508,7 @@ async function startInstr(){
     if(G!==g){ st.getTracks().forEach(t=>t.stop()); actx.close(); return false }
     const an = actx.createAnalyser(); an.fftSize = 8192; an.smoothingTimeConstant = 0;
     actx.createMediaStreamSource(st).connect(an);
-    ins = {actx, stream:st, an, buf:new Float32Array(an.fftSize), spec:new Float32Array(an.frequencyBinCount), raf:0, avg:0, last:0, collect:null};
+    ins = {actx, stream:st, an, bw:actx.sampleRate/an.fftSize, buf:new Float32Array(an.fftSize), spec:new Float32Array(an.frequencyBinCount), hist:[], pre:null, raf:0, avg:0, last:0, collect:null};
     setMic(true, "J'écoute l'instrument…");
     insLoop();
     return true;
