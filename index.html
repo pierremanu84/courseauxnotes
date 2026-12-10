@@ -163,7 +163,8 @@ const CONFIG = Object.assign({
   motSecret: "PAPILLON",
   pourcentageRequis: 75,
   rapide: 2,
-  moyen: 4
+  moyen: 4,
+  tempsMax: 2
 }, (typeof REGLAGES === "object" && REGLAGES) || {});
 
 const NAMES = {c:"do",d:"ré",e:"mi",f:"fa",g:"sol",a:"la",b:"si"};
@@ -287,6 +288,7 @@ function next(){
   $("idx").textContent = G.i+1; $("bar").style.width = (G.i/G.seq.length*100)+"%";
   drawStaff($("staff"), G.seq[G.i], null);
   G.t0 = performance.now();
+  clearTimeout(G.to); if(CONFIG.tempsMax>0) G.to = setTimeout(timeUp, CONFIG.tempsMax*1000);
   cancelAnimationFrame(raf);
   const tick = ()=>{ if(!G||G.lock) return; $("timer").textContent = fmt((performance.now()-G.t0)/1000); raf = requestAnimationFrame(tick)}; tick();
 }
@@ -294,7 +296,7 @@ function answer(name){
   if(!G || G.lock) return;
   const key = G.seq[G.i], good = nameOf(key), card = $("cardGame");
   if(name===good){
-    G.lock = true;
+    G.lock = true; clearTimeout(G.to);
     const t = (performance.now()-G.t0)/1000;
     const p = G.err ? 0 : t<=CONFIG.rapide ? 3 : t<=CONFIG.moyen ? 2 : 1;
     G.score += p; G.res.push({key,name:good,t,err:G.err,p});
@@ -302,7 +304,7 @@ function answer(name){
     $("fb").className = "fb ok"; $("fb").textContent = `${good} ✓ ${p ? "+"+p : "(0 pt, il y a eu une erreur)"}`;
     drawStaff($("staff"), key, "#1c9a50");
     card.classList.remove("flash-ok"); void card.offsetWidth; card.classList.add("flash-ok");
-    setTimeout(next, 550);
+    G.cd = setTimeout(next, 550);
   } else {
     G.err++;
     $("fb").className = "fb ko"; $("fb").textContent = `Non, ce n'est pas « ${name} »`;
@@ -311,8 +313,20 @@ function answer(name){
     setTimeout(()=>{ if(G && !G.lock && G.seq[G.i]===key) drawStaff($("staff"), key, null)}, 450);
   }
 }
+/* temps maximum dépassé (CONFIG.tempsMax) : 0 point, on montre la réponse et on passe à la suivante */
+function timeUp(){
+  if(!G || G.lock) return;
+  G.lock = true;
+  const key = G.seq[G.i], good = nameOf(key), card = $("cardGame");
+  G.res.push({key,name:good,t:CONFIG.tempsMax,err:G.err,p:0,to:true});
+  $("timer").textContent = fmt(CONFIG.tempsMax);
+  $("fb").className = "fb ko"; $("fb").textContent = `⏱ Temps écoulé : c'était « ${good} » (0 pt)`;
+  drawStaff($("staff"), key, "#d8352a");
+  card.classList.remove("flash-ko"); void card.offsetWidth; card.classList.add("flash-ko");
+  G.cd = setTimeout(next, 900);
+}
 function stopGame(){
-  if(G){clearTimeout(G.cd); G.lock = true}
+  if(G){clearTimeout(G.cd); clearTimeout(G.to); G.lock = true}
   cancelAnimationFrame(raf); stopRec();
 }
 function finish(){
@@ -332,9 +346,9 @@ function finish(){
   $("sAvg").textContent = ts.length ? fmt(ts.reduce((a,b)=>a+b,0)/ts.length) : "–";
   $("sBest").textContent = ts.length ? fmt(Math.min(...ts)) : "–";
   $("sErr").textContent = res.reduce((a,r)=>a+r.err,0);
-  const by = ORDER.map(n=>{const rs=res.filter(r=>r.name===n); return {n, c:rs.length, avg: rs.length ? rs.reduce((a,r)=>a+r.t,0)/rs.length : 0, e: rs.reduce((a,r)=>a+r.err,0)}}).filter(x=>x.c);
+  const by = ORDER.map(n=>{const rs=res.filter(r=>r.name===n); return {n, c:rs.length, avg: rs.length ? rs.reduce((a,r)=>a+r.t,0)/rs.length : 0, e: rs.reduce((a,r)=>a+r.err,0), to: rs.filter(r=>r.to).length}}).filter(x=>x.c);
   const top = Math.max(...by.map(x=>x.avg), 1);
-  $("perNote").innerHTML = by.map(x=>`<div class="pr"><b>${x.n}</b><div class="b"><i class="${x.avg>CONFIG.moyen||x.e?"slow":""}" style="width:${x.avg/top*100}%"></i></div><span class="t">${fmt(x.avg)}${x.e?" ✗"+x.e:""}</span></div>`).join("");
+  $("perNote").innerHTML = by.map(x=>`<div class="pr"><b>${x.n}</b><div class="b"><i class="${x.avg>CONFIG.moyen||x.e||x.to?"slow":""}" style="width:${x.avg/top*100}%"></i></div><span class="t">${fmt(x.avg)}${x.e?" ✗"+x.e:""}${x.to?" ⏱"+x.to:""}</span></div>`).join("");
   G = null; show("results");
 }
 
