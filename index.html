@@ -160,7 +160,7 @@ button:focus-visible,.chip:focus-within{outline:3px solid var(--gold);outline-of
    (les valeurs ci-dessous ne servent que si reglages.js est absent ou cassé)
    ===================================================================== */
 const CONFIG = Object.assign({
-  motSecret: "PAPILLON",
+  motSecret: {sol:"PAPILLON", fa:"HIBOU", ut3:"KOALA", ut4:"TORTUE"},
   pourcentageRequis: 100,
   rapide: 2,
   moyen: 4,
@@ -176,6 +176,10 @@ const CLEFS = [
   {id:"alto",label:"Ut 3",bottom:"f/3"},
   {id:"tenor",label:"Ut 4",bottom:"d/3"}
 ];
+/* mot secret de la clé jouée (reglages.js : motSecret.sol / .fa / .ut3 / .ut4 ; un simple texte = même mot pour toutes) */
+const CLEF_KEY = {treble:"sol", bass:"fa", alto:"ut3", tenor:"ut4"};
+const CLEF_NAME = {treble:"clé de sol", bass:"clé de fa", alto:"clé d'ut 3", tenor:"clé d'ut 4"};
+function secretFor(clef){ const m = CONFIG.motSecret; return String(typeof m==="object" && m ? (m[CLEF_KEY[clef]] || "?") : m); }
 const RANGES = [{id:"staff",label:"Sur la portée"},{id:"ledger",label:"+ lignes supplémentaires"}];
 const COUNTS = [10,20,30];
 const MODES = [{id:"voice",label:"🎤 À voix haute"},{id:"buttons",label:"Avec des boutons"}];
@@ -339,9 +343,9 @@ function finish(){
   const box = $("secretBox");
   box.className = "secret" + (won ? "" : " locked");
   box.innerHTML = won
-    ? `<div>Le mot secret est :</div><div class="w"></div><div class="cap" style="color:#5a4300">Montre-le à ton professeur.</div>`
-    : `<div style="font-size:30px">🔒</div><div>Encore <b>${need-sc} point${need-sc>1?"s":""}</b> pour découvrir le mot secret.</div>`;
-  if(won) box.querySelector(".w").textContent = CONFIG.motSecret;
+    ? `<div>Le mot secret de la <b>${CLEF_NAME[S.clef]}</b> est :</div><div class="w"></div><div class="cap" style="color:#5a4300">Montre-le à ton professeur.</div>`
+    : `<div style="font-size:30px">🔒</div><div>Encore <b>${need-sc} point${need-sc>1?"s":""}</b> pour découvrir le mot secret de la ${CLEF_NAME[S.clef]}.</div>`;
+  if(won) box.querySelector(".w").textContent = secretFor(S.clef);
   const ts = res.map(r=>r.t);
   $("sAvg").textContent = ts.length ? fmt(ts.reduce((a,b)=>a+b,0)/ts.length) : "–";
   $("sBest").textContent = ts.length ? fmt(Math.min(...ts)) : "–";
