@@ -10,7 +10,7 @@ App web (une seule page, `index.html`) pour un professeur de musique. Elle sert 
 - Écran de fin : score, temps moyen, erreurs, temps moyen par nom de note.
 
 ## Structure du code (index.html)
-- Bloc `CONFIG` en haut du script : `motSecret`, `pourcentageRequis`, `rapide`, `moyen`, `langue`. Le prof doit pouvoir le modifier facilement : garder ce bloc en tête, commenté en français.
+- Réglages du prof dans `reglages.js` (global `REGLAGES` : `motSecret`, `pourcentageRequis`, `rapide`, `moyen`, `langue`), commenté en français, à garder simple. `index.html` le fusionne dans `CONFIG` par-dessus des valeurs par défaut (la page marche même si le fichier est absent ou cassé).
 - `HOMO` : homophones que le moteur vocal peut renvoyer (« mie », « scie », « raie », « là »…). Les mots sont normalisés (minuscules, sans accents) par `norm()`. C'est ici qu'on ajoute les mots mal reconnus remontés par les tests.
 - Reconnaissance : `startRec()` doit être appelée directement dans le gestionnaire de clic (exigence navigateur). `handled` compte les mots déjà traités pour ne pas réutiliser un mot entre deux notes ; redémarrage auto sur `onend`.
 - `drawStaff(el, key, color, clef)` : dessine la portée et centre la note (translation du groupe `.vf-stavenote`).

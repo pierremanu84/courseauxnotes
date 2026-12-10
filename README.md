@@ -8,4 +8,4 @@ Petit jeu de lecture de notes pour smartphone : une note s'affiche, l'élève di
 - Réponse à voix haute (Chrome sur Android, Safari sur iPhone, connexion internet nécessaire) ou avec des boutons.
 
 ## Pour le professeur
-Ouvre `index.html` et modifie le bloc **RÉGLAGES DU PROFESSEUR** en haut du script : le mot secret, le pourcentage de points requis et les seuils de vitesse.
+Ouvre le fichier `reglages.js` (sur GitHub : https://github.com/pierremanu84/courseauxnotes/edit/main/reglages.js) et modifie le mot secret, le pourcentage de points requis ou les seuils de vitesse. Le site se met à jour environ 1 minute après « Commit changes ».

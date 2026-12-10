@@ -151,18 +151,20 @@ button:focus-visible,.chip:focus-within{outline:3px solid var(--gold);outline-of
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>
+<script src="reglages.js"></script>
 <script>
 {
 /* =====================================================================
-   RÉGLAGES DU PROFESSEUR — à modifier ici
+   RÉGLAGES DU PROFESSEUR — à modifier dans le fichier reglages.js
+   (les valeurs ci-dessous ne servent que si reglages.js est absent ou cassé)
    ===================================================================== */
-const CONFIG = {
-  motSecret: "PAPILLON",     // le mot que l'élève doit te rapporter
-  pourcentageRequis: 75,     // % des points maximum pour débloquer le mot
-  rapide: 2,                 // réponse en moins de 2 s  -> 3 points
-  moyen: 4,                  // réponse en moins de 4 s  -> 2 points (sinon 1 point ; 0 si erreur avant)
-  langue: "fr-FR"            // reconnaissance vocale ("fr-BE" possible aussi)
-};
+const CONFIG = Object.assign({
+  motSecret: "PAPILLON",
+  pourcentageRequis: 75,
+  rapide: 2,
+  moyen: 4,
+  langue: "fr-FR"
+}, (typeof REGLAGES === "object" && REGLAGES) || {});
 
 const NAMES = {c:"do",d:"ré",e:"mi",f:"fa",g:"sol",a:"la",b:"si"};
 const ORDER = ["do","ré","mi","fa","sol","la","si"];
